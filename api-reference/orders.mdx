@@ -1,0 +1,241 @@
+---
+title: 'Orders API — create and manage produce orders'
+description: 'Create orders, update their status, and filter by buyer, farmer, or status. Orders move through PENDING, PAID, PROCESSING, IN_TRANSIT, COMPLETED.'
+---
+
+Orders represent a buyer purchasing produce from a farmer. Each order tracks the parties involved, the delivery method, the total value, and the current status. All orders endpoints require authentication; access is scoped to the authenticated user's role — buyers see their own orders, farmers see orders placed with them, and staff see all orders.
+
+---
+
+## List orders
+
+<br />
+
+`GET /api/orders/`
+
+Returns orders visible to the authenticated user. Requires authentication.
+
+### Query parameters
+
+<ParamField query="buyer" type="string">
+  Filter by buyer profile UUID.
+</ParamField>
+
+<ParamField query="farmer" type="string">
+  Filter by farmer profile UUID.
+</ParamField>
+
+<ParamField query="order_status" type="string">
+  Filter by order status. One of `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`.
+</ParamField>
+
+<ParamField query="delivery_type" type="string">
+  Filter by delivery method. One of `PICKUP`, `DELIVERY`.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Full-text search across `buyer__business_name` and `farmer__farm_name`.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort results. Accepted fields: `total`, `created_at`. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+---
+
+## Create an order
+
+<br />
+
+`POST /api/orders/`
+
+Creates a new order. Requires authentication.
+
+### Request body
+
+<ParamField body="buyer" type="string" required>
+  UUID of the buyer profile (`BuyerProfile`).
+</ParamField>
+
+<ParamField body="farmer" type="string" required>
+  UUID of the farmer profile (`FarmerProfile`).
+</ParamField>
+
+<ParamField body="total" type="number" required>
+  Total order value as a decimal (up to 10 digits, 2 decimal places).
+</ParamField>
+
+<ParamField body="delivery_type" type="string" required>
+  Delivery method. One of `PICKUP`, `DELIVERY`.
+</ParamField>
+
+```bash
+curl --request POST \
+  --url 'https://api.agropulse.example.com/api/orders/' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "buyer": "b1c2d3e4-f5a6-7890-bcde-f12345678901",
+    "farmer": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "total": "135.00",
+    "delivery_type": "DELIVERY"
+  }'
+```
+
+---
+
+## Retrieve an order
+
+<br />
+
+`GET /api/orders/{id}/`
+
+Returns a single order by UUID. This endpoint uses `OrderDetailWithItemsSerializer`, which includes expanded `buyer_details`, `farmer_details`, and a nested `items` array. Requires authentication.
+
+---
+
+## Update an order
+
+<br />
+
+`PUT /api/orders/{id}/` or `PATCH /api/orders/{id}/`
+
+Updates an order. Requires authentication.
+
+---
+
+## Delete an order
+
+<br />
+
+`DELETE /api/orders/{id}/`
+
+Deletes an order. Requires authentication.
+
+---
+
+## Response fields
+
+The list and create endpoints use `OrderSerializer`. The retrieve endpoint uses `OrderDetailWithItemsSerializer` with expanded nested objects.
+
+<ResponseField name="id" type="string">
+  UUID primary key. Auto-generated, read-only.
+</ResponseField>
+
+<ResponseField name="buyer" type="string">
+  UUID of the associated `BuyerProfile`.
+</ResponseField>
+
+<ResponseField name="buyer_business_name" type="string">
+  Buyer's business name (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="buyer_email" type="string">
+  Buyer's email address (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="buyer_details" type="object">
+  Expanded buyer information (retrieve only).
+  <Expandable title="properties">
+    <ResponseField name="business_name" type="string">Buyer's business name.</ResponseField>
+    <ResponseField name="buyer_type" type="string">Type of buyer.</ResponseField>
+    <ResponseField name="location" type="string">Buyer's location.</ResponseField>
+    <ResponseField name="buyer_email" type="string">Buyer's email address.</ResponseField>
+    <ResponseField name="buyer_phone" type="string">Buyer's phone number.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="farmer" type="string">
+  UUID of the associated `FarmerProfile`.
+</ResponseField>
+
+<ResponseField name="farmer_farm_name" type="string">
+  Farm name (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="farmer_user_email" type="string">
+  Farmer's email address (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="farmer_details" type="object">
+  Expanded farmer information (retrieve only).
+  <Expandable title="properties">
+    <ResponseField name="farm_name" type="string">Farm name.</ResponseField>
+    <ResponseField name="farm_location" type="string">Farm location.</ResponseField>
+    <ResponseField name="farmer_name" type="string">Farmer's full name.</ResponseField>
+    <ResponseField name="farmer_email" type="string">Farmer's email address.</ResponseField>
+    <ResponseField name="farmer_phone" type="string">Farmer's phone number.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="items" type="OrderItem[]">
+  Nested array of order items (retrieve only). See [Order Items API](/api-reference/order-items) for field details.
+</ResponseField>
+
+<ResponseField name="total" type="string">
+  Total order value as a decimal string.
+</ResponseField>
+
+<ResponseField name="order_status" type="string">
+  Current order status. One of `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`.
+</ResponseField>
+
+<ResponseField name="delivery_type" type="string">
+  Delivery method. One of `PICKUP`, `DELIVERY`.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp of when the order was created. Read-only.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string">
+  ISO 8601 timestamp of the last update. Read-only.
+</ResponseField>
+
+---
+
+## Custom actions
+
+### Update order status
+
+`PATCH /api/orders/{id}/update_status/`
+
+Updates only the `order_status` field of an order. Requires authentication. The provided status must be a valid choice; invalid values return a `400` error listing the accepted options.
+
+<ParamField body="order_status" type="string" required>
+  New order status. One of `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`.
+</ParamField>
+
+```bash
+curl --request PATCH \
+  --url 'https://api.agropulse.example.com/api/orders/b1c2d3e4-f5a6-7890-bcde-f12345678901/update_status/' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"order_status": "PAID"}'
+```
+
+<Note>
+  Order status transitions are not automatically enforced by the API. You are responsible for advancing statuses in a logical sequence. The typical flow is: `PENDING` → `PAID` → `PROCESSING` → `IN_TRANSIT` → `COMPLETED`. An order can also be moved to `CANCELLED` from any state.
+</Note>
+
+### Get orders for the current user
+
+`GET /api/orders/my_orders/`
+
+Returns all orders associated with the authenticated user, whether as a buyer or a farmer. Requires authentication.
+
+### Get pending orders
+
+`GET /api/orders/pending_orders/`
+
+Returns all orders with `order_status` of `PENDING`. Requires authentication.
+
+### Get orders by status
+
+`GET /api/orders/by_status/?status=<STATUS>`
+
+Returns orders filtered to a specific status. Requires authentication. The `status` query parameter is required.
+
+<ParamField query="status" type="string" required>
+  One of `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`.
+</ParamField>

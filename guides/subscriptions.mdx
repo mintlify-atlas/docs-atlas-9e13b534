@@ -1,0 +1,211 @@
+---
+title: "Set up recurring produce subscriptions"
+description: "Create a recurring produce subscription between a buyer and farmer, set delivery frequency, and manage it with pause, resume, and cancel actions."
+---
+
+Subscriptions in AgroPulse represent recurring produce arrangements between a buyer and a specific farmer for a specific produce item. Rather than placing individual orders each time, a subscription automatically generates `SubscriptionOrder` records on a defined schedule. Each buyer–farmer–produce combination is unique: you cannot create two active subscriptions for the same trio.
+
+All endpoints require a valid JWT token.
+
+## Subscription frequency
+
+The `frequency` field controls how often the subscription recurs:
+
+| Value     | Description                       |
+| --------- | --------------------------------- |
+| `DAILY`   | A new order is expected every day |
+| `WEEKLY`  | A new order is expected each week |
+| `MONTHLY` | A new order is expected every 30 days |
+
+## Subscription status
+
+| Status      | Description                                          |
+| ----------- | ---------------------------------------------------- |
+| `ACTIVE`    | Subscription is running and generating orders        |
+| `PAUSED`    | Subscription is temporarily suspended; `active` flag is `false` |
+| `CANCELLED` | Subscription has ended; `subscription_end_date` is set |
+
+## Managing subscriptions
+
+<Steps>
+  <Step title="Create a subscription">
+    Create a new subscription by providing the buyer, farmer, produce, delivery frequency, expected quantity per order, and the date of the first expected order.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/subscriptions/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "buyer": "b1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "farmer": "f1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "frequency": "WEEKLY",
+        "expected_quantity": 5,
+        "next_expected_order_date": "2026-05-20"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "sub12345-abcd-ef12-3456-7890abcdef12",
+      "buyer": "b1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "farmer": "f1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "frequency": "WEEKLY",
+      "expected_quantity": 5,
+      "next_expected_order_date": "2026-05-20",
+      "status": "ACTIVE",
+      "active": true,
+      "subscription_start_date": "2026-05-13"
+    }
+    ```
+
+    <Info>
+      The `unique_together` constraint on `buyer`, `farmer`, and `produce` means attempting to create a duplicate subscription will return a `400` validation error.
+    </Info>
+  </Step>
+
+  <Step title="View your subscriptions">
+    Retrieve all subscriptions belonging to the authenticated buyer:
+
+    ```bash
+    curl -X GET "http://127.0.0.1:8000/api/subscriptions/my_subscriptions/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    [
+      {
+        "id": "sub12345-abcd-ef12-3456-7890abcdef12",
+        "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "frequency": "WEEKLY",
+        "expected_quantity": 5,
+        "status": "ACTIVE",
+        "active": true,
+        "next_expected_order_date": "2026-05-20"
+      }
+    ]
+    ```
+
+    You can also filter the main list endpoint using `?status=ACTIVE`, `?frequency=WEEKLY`, or `?active=true`.
+  </Step>
+
+  <Step title="Pause a subscription">
+    Temporarily suspend a subscription. This sets `status` to `PAUSED` and `active` to `false`, stopping new subscription orders from being generated.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/subscriptions/sub12345-abcd-ef12-3456-7890abcdef12/pause/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "sub12345-abcd-ef12-3456-7890abcdef12",
+      "status": "PAUSED",
+      "active": false
+    }
+    ```
+  </Step>
+
+  <Step title="Resume a subscription">
+    Reactivate a paused subscription. This sets `status` back to `ACTIVE` and `active` to `true`.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/subscriptions/sub12345-abcd-ef12-3456-7890abcdef12/resume/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "sub12345-abcd-ef12-3456-7890abcdef12",
+      "status": "ACTIVE",
+      "active": true
+    }
+    ```
+  </Step>
+
+  <Step title="Cancel a subscription">
+    Permanently cancel a subscription. This sets `status` to `CANCELLED`, `active` to `false`, and records today's date as the `subscription_end_date`. Cancelled subscriptions cannot be resumed.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/subscriptions/sub12345-abcd-ef12-3456-7890abcdef12/cancel/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "sub12345-abcd-ef12-3456-7890abcdef12",
+      "status": "CANCELLED",
+      "active": false,
+      "subscription_end_date": "2026-05-13"
+    }
+    ```
+
+    <Warning>
+      Cancellation is irreversible. Create a new subscription if the buyer and farmer wish to resume the arrangement in future.
+    </Warning>
+  </Step>
+</Steps>
+
+## Subscription orders
+
+`SubscriptionOrder` records are auto-generated entries that represent each individual fulfilment cycle of a subscription. They are read-only through the API.
+
+| Field          | Description                                                                     |
+| -------------- | ------------------------------------------------------------------------------- |
+| `subscription` | UUID of the parent subscription                                                 |
+| `order_id`     | UUID of the corresponding `Order` record, if one has been created               |
+| `quantity`     | Quantity of produce for this cycle                                              |
+| `unit_price`   | Price per unit at the time of generation                                        |
+| `total_amount` | `quantity × unit_price`                                                         |
+| `scheduled_date` | The date this subscription order is due                                       |
+| `order_status` | `PENDING`, `CONFIRMED`, `DELIVERED`, `FAILED`, or `SKIPPED`                     |
+
+Retrieve subscription orders:
+
+```bash
+# All subscription orders for the authenticated user
+curl -X GET "http://127.0.0.1:8000/api/subscription-orders/" \
+  -H "Authorization: Bearer <your-access-token>"
+
+# Filter by subscription UUID
+curl -X GET "http://127.0.0.1:8000/api/subscription-orders/?subscription=sub12345-abcd-ef12-3456-7890abcdef12" \
+  -H "Authorization: Bearer <your-access-token>"
+
+# Orders due today or earlier (pending/confirmed)
+curl -X GET "http://127.0.0.1:8000/api/subscription-orders/due_orders/" \
+  -H "Authorization: Bearer <your-access-token>"
+```
+
+## Subscription payments
+
+Each `SubscriptionOrder` has an associated `SubscriptionPayment` record that tracks the payment status for that cycle.
+
+| Field            | Description                                                    |
+| ---------------- | -------------------------------------------------------------- |
+| `subscription_order` | One-to-one link to the `SubscriptionOrder`                |
+| `amount`         | Amount charged for this cycle                                  |
+| `payment_status` | `PENDING`, `COMPLETED`, `FAILED`, or `REFUNDED`                |
+| `payment_method` | Defaults to `auto` for subscription-driven payments            |
+| `payment_date`   | Timestamp when payment was processed                           |
+
+Retrieve subscription payments:
+
+```bash
+curl -X GET "http://127.0.0.1:8000/api/subscription-payments/" \
+  -H "Authorization: Bearer <your-access-token>"
+
+# Filter to pending payments only
+curl -X GET "http://127.0.0.1:8000/api/subscription-payments/pending_payments/" \
+  -H "Authorization: Bearer <your-access-token>"
+```

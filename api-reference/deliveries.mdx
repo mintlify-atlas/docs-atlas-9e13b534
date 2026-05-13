@@ -1,0 +1,371 @@
+---
+title: "Deliveries API — tracking and rider management"
+description: "Manage delivery records, assign riders, track status through PENDING to DELIVERED, and trigger escrow release on delivery confirmation."
+---
+
+The deliveries endpoints manage the physical transport of orders from farmers to buyers. Each delivery is linked one-to-one with an order that has `delivery_type` set to `DELIVERY`. Transporters are assigned to deliveries and advance the status through a defined lifecycle, with order completion and rider earnings automatically recorded when delivery is confirmed.
+
+---
+
+## Delivery statuses
+
+A delivery moves through four statuses in sequence. Attempting to skip a step returns a `400` error.
+
+| Status | Description |
+|---|---|
+| `PENDING` | Delivery created; no rider has begun pickup. |
+| `PICKED_UP` | Rider has confirmed collection from the farmer. `picked_up_at` is recorded. |
+| `IN_TRANSIT` | Rider is actively transporting the order to the buyer. |
+| `DELIVERED` | Delivery is complete. `delivered_at` is recorded, the linked order moves to `COMPLETED`, and a `RiderEarnings` record equal to 10% of the order total is created. |
+
+---
+
+## List deliveries
+
+`GET /api/deliveries/`
+
+Returns deliveries visible to the authenticated user. Access is scoped by role: admins see all deliveries, transporters see only their own, buyers see deliveries for their orders, and farmers see deliveries for orders placed with them. Results are ordered by `-created_at`. Requires authentication.
+
+### Query parameters
+
+<ParamField query="delivery_status" type="string">
+  Filter by status. One of `PENDING`, `PICKED_UP`, `IN_TRANSIT`, or `DELIVERED`.
+</ParamField>
+
+<ParamField query="transporter" type="string">
+  Filter by transporter UUID.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Search by `delivery_address` or buyer's `business_name`.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort results. Accepted fields: `created_at`, `delivered_at`. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+```bash
+curl --request GET \
+  --url "https://api.agropulse.example.com/api/deliveries/?delivery_status=IN_TRANSIT" \
+  --header "Authorization: Bearer <token>"
+```
+
+```json
+[
+  {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "order": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+    "transporter": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+    "transporter_name": "Emeka Okafor",
+    "transporter_vehicle": "Motorcycle",
+    "delivery_status": "IN_TRANSIT",
+    "delivery_address": "12 Adeola Odeku Street, Victoria Island, Lagos",
+    "buyer_name": "FreshMart Stores",
+    "farmer_name": "Adaeze Farms",
+    "order_total": "45000.00",
+    "picked_up_at": "2026-05-13T08:30:00Z",
+    "delivered_at": null,
+    "created_at": "2026-05-13T07:00:00Z",
+    "updated_at": "2026-05-13T08:30:00Z"
+  }
+]
+```
+
+---
+
+## Create a delivery
+
+`POST /api/deliveries/`
+
+Creates a new delivery record. The referenced order must have `delivery_type` set to `DELIVERY`. Both `order` and `transporter` must be valid UUIDs. Requires authentication.
+
+---
+
+## Retrieve a delivery
+
+`GET /api/deliveries/{id}/`
+
+Returns a single delivery by UUID. This endpoint uses `DeliveryDetailSerializer`, which includes expanded `order_details` and `transporter_details` nested objects. Requires authentication.
+
+---
+
+## Update a delivery
+
+`PUT /api/deliveries/{id}/` or `PATCH /api/deliveries/{id}/`
+
+Updates a delivery record. Use `PATCH` for partial updates. Requires authentication.
+
+---
+
+## Delete a delivery
+
+`DELETE /api/deliveries/{id}/`
+
+Deletes a delivery record. Requires authentication.
+
+---
+
+## Assign rider
+
+`POST /api/deliveries/{id}/assign_rider/`
+
+Assigns a transporter to a delivery. The transporter must have fewer than 5 active deliveries (status `PENDING`, `PICKED_UP`, or `IN_TRANSIT`). Requires authentication.
+
+### Request body
+
+<ParamField body="transporter_id" type="string" required>
+  UUID of the `TransporterProfile` to assign to this delivery.
+</ParamField>
+
+```bash
+curl --request POST \
+  --url "https://api.agropulse.example.com/api/deliveries/a1b2c3d4-e5f6-7890-abcd-ef1234567890/assign_rider/" \
+  --header "Authorization: Bearer <token>" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "transporter_id": "c3d4e5f6-a7b8-9012-cdef-123456789012"
+  }'
+```
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "order": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "transporter": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+  "transporter_name": "Emeka Okafor",
+  "transporter_vehicle": "Motorcycle",
+  "delivery_status": "PENDING",
+  "delivery_address": "12 Adeola Odeku Street, Victoria Island, Lagos",
+  "buyer_name": "FreshMart Stores",
+  "farmer_name": "Adaeze Farms",
+  "order_total": "45000.00",
+  "picked_up_at": null,
+  "delivered_at": null,
+  "created_at": "2026-05-13T07:00:00Z",
+  "updated_at": "2026-05-13T09:00:00Z"
+}
+```
+
+---
+
+## Confirm pickup
+
+`POST /api/deliveries/{id}/pickup_confirmation/`
+
+Moves the delivery from `PENDING` to `PICKED_UP` and records `picked_up_at`. The delivery must currently be in `PENDING` status. Requires authentication.
+
+---
+
+## Start transit
+
+`POST /api/deliveries/{id}/start_transit/`
+
+Moves the delivery from `PICKED_UP` to `IN_TRANSIT`. The delivery must currently be in `PICKED_UP` status. Requires authentication.
+
+---
+
+## Confirm delivery
+
+`POST /api/deliveries/{id}/delivery_confirmation/`
+
+Moves the delivery from `IN_TRANSIT` to `DELIVERED`, records `delivered_at`, sets the linked order's `order_status` to `COMPLETED`, and creates a `RiderEarnings` record equal to 10% of the order total. The delivery must currently be in `IN_TRANSIT` status. Requires authentication.
+
+```bash
+curl --request POST \
+  --url "https://api.agropulse.example.com/api/deliveries/a1b2c3d4-e5f6-7890-abcd-ef1234567890/delivery_confirmation/" \
+  --header "Authorization: Bearer <token>"
+```
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "order": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "transporter": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+  "transporter_name": "Emeka Okafor",
+  "transporter_vehicle": "Motorcycle",
+  "delivery_status": "DELIVERED",
+  "delivery_address": "12 Adeola Odeku Street, Victoria Island, Lagos",
+  "buyer_name": "FreshMart Stores",
+  "farmer_name": "Adaeze Farms",
+  "order_total": "45000.00",
+  "picked_up_at": "2026-05-13T08:30:00Z",
+  "delivered_at": "2026-05-13T11:15:00Z",
+  "created_at": "2026-05-13T07:00:00Z",
+  "updated_at": "2026-05-13T11:15:00Z"
+}
+```
+
+<Info>After a successful `delivery_confirmation`, the linked order's `order_status` is automatically set to `COMPLETED` and a `RiderEarnings` record is created for the transporter.</Info>
+
+---
+
+## List available riders
+
+`GET /api/deliveries/available_riders/`
+
+Returns all transporter profiles with their current workload. Each entry includes an `active_deliveries` count and an `is_available` boolean (true when `active_deliveries < 5`). Requires authentication.
+
+---
+
+## List pending deliveries
+
+`GET /api/deliveries/pending_deliveries/`
+
+Returns all deliveries with `delivery_status` of `PENDING`. No authentication required.
+
+---
+
+## My deliveries
+
+`GET /api/deliveries/my_deliveries/`
+
+Returns all deliveries assigned to the currently authenticated transporter. Returns `404` if the user does not have a `TransporterProfile`. Requires authentication.
+
+---
+
+## Filter deliveries by status
+
+`GET /api/deliveries/by_status/`
+
+Returns deliveries filtered to a specific status. No authentication required. The `status` query parameter is required.
+
+<ParamField query="status" type="string" required>
+  One of `PENDING`, `PICKED_UP`, `IN_TRANSIT`, or `DELIVERED`.
+</ParamField>
+
+---
+
+## Response fields
+
+The list, create, and action endpoints use `DeliverySerializer`. The retrieve endpoint (`GET /api/deliveries/{id}/`) uses `DeliveryDetailSerializer`, which expands `order` and `transporter` into nested objects.
+
+<ResponseField name="id" type="string" required>
+  UUID primary key of the delivery record. Auto-generated, read-only.
+</ResponseField>
+
+<ResponseField name="order" type="string" required>
+  UUID of the linked `Order`.
+</ResponseField>
+
+<ResponseField name="transporter" type="string">
+  UUID of the assigned `TransporterProfile`. `null` if no rider has been assigned.
+</ResponseField>
+
+<ResponseField name="transporter_name" type="string">
+  Full name of the assigned transporter. Read-only.
+</ResponseField>
+
+<ResponseField name="transporter_vehicle" type="string">
+  Vehicle type of the assigned transporter. Read-only.
+</ResponseField>
+
+<ResponseField name="delivery_status" type="string" required>
+  Current lifecycle status. One of `PENDING`, `PICKED_UP`, `IN_TRANSIT`, or `DELIVERED`. Defaults to `PENDING`.
+</ResponseField>
+
+<ResponseField name="delivery_address" type="string" required>
+  Full text address for the delivery destination.
+</ResponseField>
+
+<ResponseField name="buyer_name" type="string">
+  Full name of the order buyer. Read-only.
+</ResponseField>
+
+<ResponseField name="farmer_name" type="string">
+  Full name of the order farmer. Read-only.
+</ResponseField>
+
+<ResponseField name="order_total" type="string">
+  Total value of the linked order as a decimal string. Read-only.
+</ResponseField>
+
+<ResponseField name="picked_up_at" type="string">
+  ISO 8601 datetime when the rider confirmed pickup. `null` until `pickup_confirmation` is called.
+</ResponseField>
+
+<ResponseField name="delivered_at" type="string">
+  ISO 8601 datetime when delivery was confirmed. `null` until `delivery_confirmation` is called. Read-only.
+</ResponseField>
+
+<ResponseField name="created_at" type="string" required>
+  ISO 8601 datetime when the record was created. Read-only.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string" required>
+  ISO 8601 datetime of the last update. Read-only.
+</ResponseField>
+
+### Detail response fields
+
+When retrieving a single delivery, `transporter` and `order` are expanded into nested objects in place of the flat read-only fields above.
+
+<ResponseField name="transporter_details" type="object">
+  Expanded transporter information (retrieve only).
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">UUID of the transporter profile.</ResponseField>
+    <ResponseField name="name" type="string">Full name of the transporter.</ResponseField>
+    <ResponseField name="email" type="string">Email address.</ResponseField>
+    <ResponseField name="phone" type="string">Phone number.</ResponseField>
+    <ResponseField name="vehicle_type" type="string">Type of vehicle used for deliveries.</ResponseField>
+    <ResponseField name="plate_number" type="string">Vehicle plate number.</ResponseField>
+    <ResponseField name="service_area" type="string">Geographic area the transporter serves.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="order_details" type="object">
+  Expanded order information (retrieve only).
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">UUID of the order.</ResponseField>
+    <ResponseField name="buyer_name" type="string">Full name of the buyer.</ResponseField>
+    <ResponseField name="farmer_name" type="string">Full name of the farmer.</ResponseField>
+    <ResponseField name="total" type="string">Order total as a decimal string.</ResponseField>
+    <ResponseField name="order_status" type="string">Current status of the order.</ResponseField>
+    <ResponseField name="delivery_type" type="string">Delivery type of the order (always `DELIVERY` for records with a linked delivery).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Rider earnings
+
+When a delivery is confirmed via `delivery_confirmation`, AgroPulse automatically creates a `RiderEarnings` record equal to 10% of the order total. Rider earnings are tracked at `/api/rider-earnings/`.
+
+### List rider earnings
+
+`GET /api/rider-earnings/`
+
+Returns earnings records. Transporters see only their own earnings; admins see all. Filters: `?payment_status=` (`PENDING`, `PAID`, `CANCELLED`), `?transporter=` (UUID).
+
+### Retrieve a rider earnings record
+
+`GET /api/rider-earnings/{id}/`
+
+Returns a single earnings record with expanded delivery details on retrieve.
+
+### My earnings summary
+
+`GET /api/rider-earnings/my_earnings/`
+
+Returns a summary for the authenticated transporter including `total_earned`, `total_paid`, `total_pending`, `completed_deliveries`, and a list of all earnings records.
+
+### Pending payments to riders
+
+`GET /api/rider-earnings/pending_payments/`
+
+Returns all earnings records with `payment_status` of `PENDING`.
+
+### Mark earnings as paid
+
+`POST /api/rider-earnings/{id}/mark_as_paid/`
+
+Sets `payment_status` to `PAID` and records `paid_at`. Returns `400` if already paid.
+
+**RiderEarnings fields:**
+
+<ResponseField name="id" type="string (UUID)">Unique identifier.</ResponseField>
+<ResponseField name="transporter" type="string (UUID)">The transporter who completed the delivery.</ResponseField>
+<ResponseField name="delivery" type="string (UUID)">The delivery this earning is for.</ResponseField>
+<ResponseField name="earnings_amount" type="string (decimal)">Amount earned (10% of order total).</ResponseField>
+<ResponseField name="payment_status" type="string">`PENDING`, `PAID`, or `CANCELLED`.</ResponseField>
+<ResponseField name="paid_at" type="string (datetime) | null">When the payment was made.</ResponseField>
+<ResponseField name="created_at" type="string (datetime)">Creation timestamp.</ResponseField>

@@ -1,0 +1,136 @@
+---
+title: "Payment flow and escrow in AgroPulse"
+description: "AgroPulse payments use Squad gateway with built-in escrow. Funds are held until delivery is confirmed, then split between farmer, rider, and platform."
+---
+
+AgroPulse processes payments through the Squad payment gateway. Every payment is escrow-backed by default (`escrow_enabled = true`): funds are held in an `EscrowAccount` after a successful transaction and are only released to the farmer and transporter once delivery is confirmed. This protects buyers from unfulfilled orders and gives farmers confidence that payment is secured before they prepare produce.
+
+## Full payment journey
+
+<Steps>
+  <Step title="Initialize payment">
+    The buyer calls `POST /api/payments/initialize_payment/` with the order ID. AgroPulse creates a `Payment` record with `payment_status = PENDING` and contacts Squad to generate a `checkout_url`.
+  </Step>
+  <Step title="Buyer completes checkout">
+    The buyer is redirected to the Squad-hosted checkout page at `checkout_url` and completes payment using their preferred channel (`CARD`, `USSD`, `TRANSFER`, or `VIRTUAL-ACCOUNT`).
+  </Step>
+  <Step title="Receive webhook">
+    Squad sends a webhook to AgroPulse. The payload is stored on the `Payment` record (`webhook_payload`, `webhook_received = true`) and verified against the expected signature.
+  </Step>
+  <Step title="Verify payment">
+    On successful verification, `payment_status` is set to `SUCCESS` and `webhook_verified = true`. Manual verification is also available at `POST /api/payments/{id}/verify_payment/` if the webhook was missed.
+  </Step>
+  <Step title="Escrow holds funds">
+    An `EscrowAccount` record is created with `release_status = HELD`, locking `amount_held` until delivery is confirmed.
+  </Step>
+  <Step title="Order is fulfilled and delivered">
+    The farmer prepares the order (`PROCESSING`), a transporter picks it up (`IN_TRANSIT`), and delivery is confirmed (`COMPLETED`).
+  </Step>
+  <Step title="Release funds">
+    Call `POST /api/escrow/{id}/release_funds/` after delivery confirmation. The escrow `release_status` transitions to `RELEASED` and `released_at` is stamped.
+  </Step>
+  <Step title="Payouts disbursed">
+    `Payout` records are created for the farmer and transporter and processed through the Squad transfer API. Each moves from `PENDING` → `PROCESSING` → `COMPLETED`.
+  </Step>
+</Steps>
+
+## Payment initialization
+
+Send a `POST` request to initialize payment for an order:
+
+```http
+POST /api/payments/initialize_payment/
+Content-Type: application/json
+
+{
+  "order": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "currency": "NGN"
+}
+```
+
+The response includes the `checkout_url` Squad generated for this transaction and the internal `Payment` UUID. The `Payment` record is created with `payment_status = PENDING` and `escrow_enabled = true`. The `squad_transaction_id` field is populated by Squad and stored for reconciliation.
+
+## Payment verification
+
+AgroPulse verifies payments automatically when Squad delivers its webhook (`webhook_received = true`, `webhook_payload` stored). For manual verification:
+
+```http
+POST /api/payments/{id}/verify_payment/
+```
+
+| `payment_status` | Description                               |
+| ---------------- | ----------------------------------------- |
+| `PENDING`        | Payment initialized, awaiting completion  |
+| `SUCCESS`        | Payment verified and funds received       |
+| `FAILED`         | Payment attempt was unsuccessful          |
+| `REFUNDED`       | Funds were returned to the buyer          |
+
+## Escrow
+
+The `EscrowAccount` model holds funds between payment success and delivery confirmation.
+
+| Field            | Type        | Notes                                                                          |
+| ---------------- | ----------- | ------------------------------------------------------------------------------ |
+| `payment`        | OneToOne FK | The verified `Payment` this escrow covers                                      |
+| `farmer`         | FK          | The farmer whose funds are being held                                          |
+| `amount_held`    | decimal     | Full payment amount locked in escrow, up to 10 digits with 2 decimal places    |
+| `release_status` | enum string | `HELD` (default), `RELEASED`, or `DISPUTED`                                    |
+| `released_at`    | datetime    | Stamped when funds are released; `null` while still held                       |
+
+When `release_status` is `DISPUTED`, the escrow is flagged for manual review and funds are not disbursed until an administrator resolves the dispute.
+
+## Fund release
+
+```http
+POST /api/escrow/{id}/release_funds/
+```
+
+This endpoint transitions the escrow from `HELD` to `RELEASED` and triggers the creation of `Payout` records for the farmer and rider. It should be called only after the delivery status reaches `DELIVERED`.
+
+## Payment splits
+
+When funds are released, AgroPulse records how the total payment is divided using `PaymentSplit`:
+
+| Field              | Type    | Notes                                                         |
+| ------------------ | ------- | ------------------------------------------------------------- |
+| `farmer_amount`    | decimal | Share owed to the farmer; defaults to `0.00`                  |
+| `rider_amount`     | decimal | Share owed to the transporter; defaults to `0.00`             |
+| `platform_fee`     | decimal | AgroPulse platform commission; defaults to `0.00`             |
+| `farmer_processed` | boolean | `true` once the farmer payout has been initiated              |
+| `rider_processed`  | boolean | `true` once the rider payout has been initiated               |
+
+## Payouts
+
+Each recipient (farmer or rider) gets a `Payout` record tracking the disbursement:
+
+| Field            | Type        | Notes                                                            |
+| ---------------- | ----------- | ---------------------------------------------------------------- |
+| `payout_type`    | enum string | `FARMER` or `RIDER`                                              |
+| `amount`         | decimal     | Amount to be transferred to this recipient                       |
+| `payout_status`  | enum string | `PENDING`, `PROCESSING`, `COMPLETED`, or `FAILED`               |
+| `bank_reference` | string      | Reference returned by Squad on transfer initiation               |
+| `completed_at`   | datetime    | Stamped when `payout_status` reaches `COMPLETED`                 |
+
+A `FAILED` payout can be retried. The `bank_reference` field stores the Squad transfer reference for reconciliation.
+
+## Payment channels
+
+Squad supports four payment channels. The channel used by the buyer is recorded on the `Payment.channel` field after the transaction completes:
+
+| Value             | Description                            |
+| ----------------- | -------------------------------------- |
+| `USSD`            | Bank USSD short code payment           |
+| `CARD`            | Debit or credit card                   |
+| `TRANSFER`        | Direct bank transfer                   |
+| `VIRTUAL-ACCOUNT` | Payment to a dedicated virtual account |
+
+## Currencies
+
+| Value | Description              |
+| ----- | ------------------------ |
+| `NGN` | Nigerian Naira (default) |
+| `USD` | US Dollar                |
+
+<Note>
+  The `Payment.amount` is stored in the major currency unit (naira, not kobo). The model's `amount_in_kobo` property converts to kobo automatically when communicating with the Squad API — you never need to send amounts in kobo yourself.
+</Note>

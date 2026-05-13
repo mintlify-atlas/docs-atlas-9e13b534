@@ -1,0 +1,230 @@
+---
+title: "Payouts API — disburse funds to farmers and riders"
+description: "Manage payouts to farmers and riders in AgroPulse. Filter by type and status, create payout records, and mark them completed after disbursement."
+---
+
+After escrow funds are released, AgroPulse creates `Payout` records tracking disbursements to farmers and delivery riders. Each payout is linked to the originating payment, has a type (`FARMER` or `RIDER`), and moves through its own status lifecycle from `PENDING` to `COMPLETED`.
+
+## Payout statuses
+
+| Status | Meaning |
+|---|---|
+| `PENDING` | Payout created, not yet processed |
+| `PROCESSING` | Transfer in progress |
+| `COMPLETED` | Funds successfully sent |
+| `FAILED` | Transfer attempt failed |
+
+## Endpoints
+
+### List payouts
+
+```bash
+GET /api/payouts/
+```
+
+Returns all payout records. Supports filtering and ordering.
+
+**Query parameters**
+
+<ParamField query="payout_status" type="string">
+  Filter by status. One of: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`
+</ParamField>
+
+<ParamField query="payout_type" type="string">
+  Filter by recipient type. One of: `FARMER`, `RIDER`
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Field to order results by. Prefix with `-` for descending.
+</ParamField>
+
+```bash
+curl -X GET http://localhost:8000/api/payouts/?payout_status=PENDING&payout_type=FARMER \
+  -H "Authorization: Bearer <access_token>"
+```
+
+---
+
+### Create a payout
+
+```bash
+POST /api/payouts/
+```
+
+<ParamField body="payment" type="string (UUID)" required>
+  UUID of the associated payment
+</ParamField>
+
+<ParamField body="farmer" type="string (UUID)">
+  UUID of the farmer profile. Provide either `farmer` or `rider`, not both.
+</ParamField>
+
+<ParamField body="rider" type="string (UUID)">
+  UUID of the transporter profile. Provide either `farmer` or `rider`, not both.
+</ParamField>
+
+<ParamField body="payout_type" type="string" required>
+  `FARMER` or `RIDER`
+</ParamField>
+
+<ParamField body="amount" type="decimal" required>
+  Amount to disburse in NGN
+</ParamField>
+
+<ParamField body="bank_reference" type="string">
+  External bank transfer reference, if available
+</ParamField>
+
+---
+
+### Retrieve a payout
+
+```bash
+GET /api/payouts/{id}/
+```
+
+Returns full payout detail.
+
+<ResponseField name="id" type="string (UUID)">
+  Unique payout identifier
+</ResponseField>
+
+<ResponseField name="payment" type="string (UUID)">
+  Associated payment
+</ResponseField>
+
+<ResponseField name="farmer" type="string (UUID) | null">
+  Farmer recipient, or `null` if rider payout
+</ResponseField>
+
+<ResponseField name="rider" type="string (UUID) | null">
+  Rider recipient, or `null` if farmer payout
+</ResponseField>
+
+<ResponseField name="payout_type" type="string">
+  `FARMER` or `RIDER`
+</ResponseField>
+
+<ResponseField name="amount" type="string (decimal)">
+  Disbursement amount in NGN
+</ResponseField>
+
+<ResponseField name="payout_status" type="string">
+  `PENDING`, `PROCESSING`, `COMPLETED`, or `FAILED`
+</ResponseField>
+
+<ResponseField name="bank_reference" type="string | null">
+  External bank transfer reference
+</ResponseField>
+
+<ResponseField name="completed_at" type="string (datetime) | null">
+  When the payout was marked completed
+</ResponseField>
+
+<ResponseField name="created_at" type="string (datetime)">
+  Creation timestamp
+</ResponseField>
+
+<ResponseField name="updated_at" type="string (datetime)">
+  Last update timestamp
+</ResponseField>
+
+---
+
+### Update a payout
+
+```bash
+PUT /api/payouts/{id}/
+PATCH /api/payouts/{id}/
+```
+
+---
+
+### Delete a payout
+
+```bash
+DELETE /api/payouts/{id}/
+```
+
+Returns `204 No Content`.
+
+---
+
+### Mark a payout as completed
+
+```bash
+POST /api/payouts/{id}/mark_completed/
+```
+
+Marks the payout `payout_status` as `COMPLETED`, records `completed_at`, and updates the linked `PaymentSplit` to set the `farmer_processed` or `rider_processed` flag. Requires a `bank_reference` in the request body.
+
+<ParamField body="bank_reference" type="string" required>
+  The external bank transfer reference for this disbursement. Required — the endpoint returns `400` if omitted.
+</ParamField>
+
+```bash
+curl -X POST http://localhost:8000/api/payouts/9f1b2c3d-0000-0000-0000-000000000001/mark_completed/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"bank_reference": "TRF-2024-ABC123"}'
+```
+
+```json
+{
+  "id": "9f1b2c3d-0000-0000-0000-000000000001",
+  "payout_type": "FARMER",
+  "amount": "4200.00",
+  "payout_status": "COMPLETED",
+  "completed_at": "2024-11-15T10:30:00Z"
+}
+```
+
+---
+
+### My payouts
+
+```bash
+GET /api/payouts/my_payouts/
+```
+
+Returns all payouts for the currently authenticated user (farmer or rider).
+
+---
+
+### Pending farmer payouts
+
+```bash
+GET /api/payouts/pending_farmer_payouts/
+```
+
+Returns all `PENDING` payouts with `payout_type=FARMER`. **Admin only** — non-staff users receive `403 Forbidden`.
+
+---
+
+### Pending rider payouts
+
+```bash
+GET /api/payouts/pending_rider_payouts/
+```
+
+Returns all `PENDING` payouts with `payout_type=RIDER`. **Admin only** — non-staff users receive `403 Forbidden`.
+
+---
+
+### Process farmer payouts
+
+```bash
+POST /api/payouts/process_farmer_payouts/
+```
+
+Batch-moves all `PENDING` farmer payouts to `PROCESSING` status. **Admin only**. Returns the count and IDs of affected payouts.
+
+---
+
+### Process rider payouts
+
+```bash
+POST /api/payouts/process_rider_payouts/
+```
+
+Batch-moves all `PENDING` rider payouts to `PROCESSING` status. **Admin only**. Returns the count and IDs of affected payouts.

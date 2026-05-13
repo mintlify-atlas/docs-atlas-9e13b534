@@ -1,0 +1,288 @@
+---
+title: "Users API — registration and account management"
+description: "Create and manage AgroPulse user accounts. Covers GET /api/users/, POST /api/users/, OTP request, OTP verify, login, and profile retrieval."
+---
+
+The users endpoints manage the base `User` model, which stores each account's identity fields: `email`, `full_name`, `phone_number`, and `role`. Every other profile type (farmer, buyer, transporter) is linked to a `User` record via a one-to-one relationship. Registration and login do not require an existing token.
+
+## Endpoints
+
+### List users
+
+`GET /api/users/`
+
+Returns an array of all user accounts. Authentication is optional on this endpoint.
+
+**Query parameters**
+
+<ParamField query="search" type="string">
+  Full-text search across user fields.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Field name to sort by. Prefix with `-` for descending order (e.g., `-created_at`).
+</ParamField>
+
+**Response** `200 OK` — array of user objects.
+
+<ResponseField name="id" type="string (UUID)" required>
+  Unique identifier for the user.
+</ResponseField>
+<ResponseField name="full_name" type="string" required>
+  User's full name.
+</ResponseField>
+<ResponseField name="email" type="string" required>
+  Unique email address used as the login credential.
+</ResponseField>
+<ResponseField name="phone_number" type="string" required>
+  Contact phone number.
+</ResponseField>
+<ResponseField name="role" type="string" required>
+  Account role. One of `BUYER`, `SELLER`, or `TRANSPORTER`.
+</ResponseField>
+<ResponseField name="is_active" type="boolean" required>
+  Whether the account is active.
+</ResponseField>
+<ResponseField name="created_at" type="string (datetime)" required>
+  ISO 8601 timestamp of account creation.
+</ResponseField>
+<ResponseField name="updated_at" type="string (datetime)" required>
+  ISO 8601 timestamp of last update.
+</ResponseField>
+
+---
+
+### Create user
+
+`POST /api/users/`
+
+Creates a new user account. No authentication required.
+
+```bash
+curl -X POST http://localhost:8000/api/users/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "full_name": "Ada Okafor",
+    "email": "ada@example.com",
+    "phone_number": "+2348012345678",
+    "password": "securepassword",
+    "password_confirm": "securepassword",
+    "role": "SELLER"
+  }'
+```
+
+**Request body**
+
+<ParamField body="full_name" type="string" required>
+  User's full name. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Unique email address. Used as the login username.
+</ParamField>
+
+<ParamField body="phone_number" type="string" required>
+  Contact phone number. Maximum 20 characters.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Account password.
+</ParamField>
+
+<ParamField body="password_confirm" type="string" required>
+  Must match `password`. Validated server-side.
+</ParamField>
+
+<ParamField body="role" type="string" required>
+  Account role. One of `BUYER`, `SELLER`, or `TRANSPORTER`.
+</ParamField>
+
+**Response** `201 Created` — the created user object.
+
+---
+
+### Register user
+
+`POST /api/users/register/`
+
+Explicit registration action. Accepts the same fields as `POST /api/users/` and returns the full `UserDetail` object including any linked profiles. No authentication required.
+
+---
+
+### Retrieve user
+
+`GET /api/users/{id}/`
+
+Returns the full detail view for a single user, including nested profile data for whichever role they hold.
+
+```bash
+curl http://localhost:8000/api/users/3fa85f64-5717-4562-b3fc-2c963f66afa6/ \
+  -H "Authorization: Bearer <access_token>"
+```
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the user to retrieve.
+</ParamField>
+
+**Response** `200 OK`
+
+<ResponseField name="id" type="string (UUID)" required>
+  Unique identifier.
+</ResponseField>
+<ResponseField name="full_name" type="string" required>
+  User's full name.
+</ResponseField>
+<ResponseField name="email" type="string" required>
+  Email address.
+</ResponseField>
+<ResponseField name="phone_number" type="string" required>
+  Phone number.
+</ResponseField>
+<ResponseField name="role" type="string" required>
+  One of `BUYER`, `SELLER`, or `TRANSPORTER`.
+</ResponseField>
+<ResponseField name="is_active" type="boolean" required>
+  Account active status.
+</ResponseField>
+<ResponseField name="farmer_profile" type="object">
+  Nested `FarmerProfile` object if the user's role is `SELLER`, otherwise `null`.
+</ResponseField>
+<ResponseField name="buyer_profile" type="object">
+  Nested `BuyerProfile` object if the user's role is `BUYER`, otherwise `null`.
+</ResponseField>
+<ResponseField name="transporter_profile" type="object">
+  Nested `TransporterProfile` object if the user's role is `TRANSPORTER`, otherwise `null`.
+</ResponseField>
+<ResponseField name="created_at" type="string (datetime)" required>
+  Account creation timestamp.
+</ResponseField>
+<ResponseField name="updated_at" type="string (datetime)" required>
+  Last update timestamp.
+</ResponseField>
+
+---
+
+### Update user
+
+`PUT /api/users/{id}/` — full update. All required fields must be included.
+
+`PATCH /api/users/{id}/` — partial update. Only include the fields you want to change.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the user to update.
+</ParamField>
+
+**Response** `200 OK` — the updated user object.
+
+---
+
+### Delete user
+
+`DELETE /api/users/{id}/`
+
+Permanently deletes a user account and all linked profile records.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the user to delete.
+</ParamField>
+
+**Response** `204 No Content`
+
+---
+
+### Login
+
+`POST /api/users/login/`
+
+Authenticates a user with email and password and returns a JWT token pair together with the full user detail object. No authentication required.
+
+**Request body**
+
+<ParamField body="email" type="string" required>
+  The user's email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The user's password.
+</ParamField>
+
+**Response** `200 OK`
+
+<ResponseField name="access" type="string" required>
+  Short-lived JWT access token. Include this as `Authorization: Bearer <access>` on subsequent requests.
+</ResponseField>
+<ResponseField name="refresh" type="string" required>
+  Long-lived refresh token. Exchange at `POST /api/token/refresh/` for a new access token.
+</ResponseField>
+<ResponseField name="user" type="object" required>
+  Full `UserDetail` object for the authenticated user.
+</ResponseField>
+
+```bash
+curl -X POST http://localhost:8000/api/users/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "ada@example.com", "password": "securepassword"}'
+```
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5...",
+  "user": {
+    "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "full_name": "Ada Okafor",
+    "email": "ada@example.com",
+    "phone_number": "+2348012345678",
+    "role": "SELLER",
+    "is_active": true,
+    "farmer_profile": null,
+    "buyer_profile": null,
+    "transporter_profile": null,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+---
+
+### Get current user
+
+`GET /api/users/me/`
+
+Returns the `UserDetail` object for the currently authenticated user. Requires a valid access token.
+
+**Response** `200 OK` — `UserDetail` object (same shape as `GET /api/users/{id}/`).
+
+---
+
+### Email OTP
+
+The codebase includes `EmailOTPRequestView` (sends an OTP to the authenticated user's email) and `EmailOTPVerifyView` (verifies a 6-digit token) in `core_agropulse/accounts/views.py`. These views are not yet registered in the URL configuration, so they are not reachable in the current build.
+
+When registered, the request OTP view returns:
+
+<ResponseField name="message" type="string" required>
+  Confirmation that the OTP was sent, e.g. `"OTP sent to ada@example.com"`.
+</ResponseField>
+
+The verify OTP view accepts:
+
+<ParamField body="token" type="string" required>
+  The 6-digit OTP code received by email.
+</ParamField>
+
+And returns:
+
+<ResponseField name="message" type="string" required>
+  `"Login verification complete"` on success.
+</ResponseField>
+<ResponseField name="verified" type="boolean" required>
+  `true` if the user is now fully OTP-verified.
+</ResponseField>

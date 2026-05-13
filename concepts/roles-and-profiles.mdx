@@ -1,0 +1,90 @@
+---
+title: "User roles and profiles in AgroPulse"
+description: "AgroPulse has three participant roles — buyers, farmers, and transporters — each with a dedicated profile containing role-specific fields."
+---
+
+Every user account in AgroPulse is assigned one of three roles at registration: `BUYER`, `SELLER` (farmer), or `TRANSPORTER`. The role is stored on the `User` model and controls which endpoints a user can access, which profile record is created for them, and how they participate in the platform's commerce flow. A buyer discovers produce and places orders; a farmer lists produce and fulfills those orders; a transporter picks up packed orders and delivers them to the buyer.
+
+## Buyer
+
+Buyers purchase agricultural produce from farmers. A buyer can represent an individual consumer, a restaurant sourcing ingredients, or a wholesaler procuring in bulk. The `buyer_type` field captures this distinction and can influence pricing rules or minimum order quantities in future API versions. The buyer profile is accessed via the `buyer_profile` related name on the `User` model.
+
+| Profile field   | Type        | Notes                                                    |
+| --------------- | ----------- | -------------------------------------------------------- |
+| `business_name` | string      | Optional; the trading name of the buyer's business       |
+| `buyer_type`    | enum string | `INDIVIDUAL`, `RESTAURANT`, or `WHOLESALER`              |
+| `location`      | string      | Buyer's delivery or pickup location                      |
+
+## Farmer (seller)
+
+Farmers list produce for sale and receive orders from buyers. AgroPulse surfaces a `trust_score` on every farmer profile — a decimal value (0.00–9.99) derived from completed orders and buyer ratings — so buyers can assess reliability before placing an order. The farmer profile is accessed via the `farmer_profile` related name on the `User` model.
+
+| Profile field   | Type    | Notes                                                         |
+| --------------- | ------- | ------------------------------------------------------------- |
+| `farm_name`     | string  | Display name of the farm                                      |
+| `farm_location` | string  | Physical location of the farm                                 |
+| `trust_score`   | decimal | Platform-computed score; max 3 digits, 2 decimal places       |
+
+## Transporter
+
+Transporters collect packed orders from farmers and deliver them to buyers. Each transporter registers a vehicle and defines the geographic area they serve. The transporter profile is accessed via the `transporter_profile` related name on the `User` model.
+
+| Profile field  | Type   | Notes                                         |
+| -------------- | ------ | --------------------------------------------- |
+| `vehicle_type` | string | Description of the vehicle (e.g., "Van")      |
+| `plate_number` | string | Vehicle registration plate, up to 50 chars    |
+| `service_area` | string | Geographic region the transporter covers      |
+
+## The User model
+
+All participants share a single `User` model. Authentication uses email as the primary identifier (`USERNAME_FIELD = "email"`), and registration requires `full_name` at minimum. Role-specific data lives in a separate profile model linked via a one-to-one relation.
+
+| Field          | Type        | Notes                                              |
+| -------------- | ----------- | -------------------------------------------------- |
+| `id`           | UUID        | Auto-generated, immutable primary key              |
+| `full_name`    | string      | Required at registration                           |
+| `email`        | string      | Unique; used as the login credential               |
+| `phone_number` | string      | Contact number, up to 20 characters                |
+| `role`         | enum string | One of `BUYER`, `SELLER`, or `TRANSPORTER`         |
+| `is_active`    | boolean     | Defaults to `true`; set to `false` to deactivate   |
+| `created_at`   | datetime    | Set automatically on account creation              |
+| `updated_at`   | datetime    | Updated automatically on every save                |
+
+## Role summary
+
+<CardGroup cols={3}>
+  <Card title="Buyer" icon="shopping-cart">
+    Places orders for produce. Identified by `buyer_profile`.
+
+    **Key profile fields:**
+    - `business_name`
+    - `buyer_type` (`INDIVIDUAL`, `RESTAURANT`, `WHOLESALER`)
+    - `location`
+  </Card>
+  <Card title="Farmer" icon="wheat">
+    Lists produce and fulfills orders. Identified by `farmer_profile`.
+
+    **Key profile fields:**
+    - `farm_name`
+    - `farm_location`
+    - `trust_score`
+  </Card>
+  <Card title="Transporter" icon="truck">
+    Delivers orders from farm to buyer. Identified by `transporter_profile`.
+
+    **Key profile fields:**
+    - `vehicle_type`
+    - `plate_number`
+    - `service_area`
+  </Card>
+</CardGroup>
+
+## How role controls endpoint access
+
+The `role` field on the `User` model is checked by permission classes on each endpoint. For example:
+
+- Only users with `role = SELLER` can create or update produce listings.
+- Only users with `role = BUYER` can submit new orders.
+- Only users with `role = TRANSPORTER` can accept delivery assignments.
+
+Attempting to call a role-restricted endpoint with the wrong role returns `403 Forbidden`. Always authenticate with a token belonging to the correct role for the operation you intend to perform.

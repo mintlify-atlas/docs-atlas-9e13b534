@@ -1,0 +1,75 @@
+---
+title: "AgroPulse API: Agricultural Commerce Platform"
+description: "AgroPulse is an AI-powered REST API connecting farmers, buyers, and riders. Manage produce, orders, deliveries, payments, and subscriptions in one platform."
+---
+
+AgroPulse is a REST API built with Django and Django REST Framework that powers an end-to-end agricultural commerce platform. It connects three types of participants — farmers listing fresh produce, buyers placing orders, and transporters handling deliveries — with JWT authentication, escrow-based payments via Squad, and recurring subscription support.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Make your first authenticated API call in minutes
+  </Card>
+  <Card title="Authentication" icon="lock" href="/authentication">
+    Obtain JWT tokens and authenticate requests
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/overview">
+    Explore every endpoint with request and response schemas
+  </Card>
+  <Card title="Guides" icon="book-open" href="/guides/setup">
+    Step-by-step walkthroughs for common workflows
+  </Card>
+</CardGroup>
+
+## What AgroPulse covers
+
+AgroPulse handles the full commerce lifecycle for agricultural produce:
+
+<CardGroup cols={3}>
+  <Card title="User management" icon="users">
+    Role-based profiles for farmers, buyers, and transporters with JWT + OTP authentication
+  </Card>
+  <Card title="Produce catalog" icon="leaf">
+    Farmers list produce by category with availability tracking and stock status
+  </Card>
+  <Card title="Order management" icon="cart-shopping">
+    Full order lifecycle from placement through payment, transit, and completion
+  </Card>
+  <Card title="Delivery tracking" icon="truck">
+    Rider assignment, pickup confirmation, transit updates, and delivery confirmation
+  </Card>
+  <Card title="Escrow payments" icon="shield-halved">
+    Squad gateway integration with escrow holding funds until delivery is confirmed
+  </Card>
+  <Card title="Subscriptions" icon="rotate">
+    Recurring produce orders at daily, weekly, or monthly frequency with pause/resume
+  </Card>
+</CardGroup>
+
+## Get started
+
+<Steps>
+  <Step title="Set up the project">
+    Install dependencies and configure your database and environment variables. See the [setup guide](/guides/setup).
+  </Step>
+  <Step title="Register and authenticate">
+    Create a user account, then obtain a JWT access token from `POST /api/token/`. See [Authentication](/authentication).
+  </Step>
+  <Step title="Browse the produce catalog">
+    Call `GET /api/produces/` to list available produce listings from farmers.
+  </Step>
+  <Step title="Place an order and pay">
+    Create an order, initialize a payment through Squad, and track delivery to completion. See [Placing an order](/guides/placing-an-order).
+  </Step>
+</Steps>
+
+## Base URL
+
+All API endpoints are served under `/api/`. When running locally the default base URL is:
+
+```
+http://localhost:8000
+```
+
+<Note>
+All endpoints except `POST /api/token/`, `POST /api/token/refresh/`, and the Squad webhook callback require a valid JWT access token in the `Authorization` header.
+</Note>

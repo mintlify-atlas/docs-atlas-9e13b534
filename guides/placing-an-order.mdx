@@ -1,0 +1,191 @@
+---
+title: "Place and pay for a produce order"
+description: "Walk through creating an order from a farmer's produce listing, adding order items, initializing a Squad payment, and verifying the transaction."
+---
+
+This guide covers the full buyer-side order flow in AgroPulse: browsing produce, creating an order, adding items, initializing a payment through Squad, and verifying the completed transaction. All endpoints require a valid JWT token in the `Authorization` header unless noted otherwise.
+
+## Prerequisites
+
+- You have a valid JWT access token for a buyer account
+- You know the UUID of the buyer profile (`buyer`), the farmer profile (`farmer`), and the produce item (`produce`)
+
+Obtain a token by authenticating with `POST /api/token/` and include it in all requests:
+
+```bash
+Authorization: Bearer <your-access-token>
+```
+
+## Steps
+
+<Steps>
+  <Step title="Browse produce">
+    List available produce from the catalog. Use the `?category=` query parameter to filter by category:
+
+    ```bash
+    curl -X GET "http://127.0.0.1:8000/api/produces/?category=VEGETABLES" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    [
+      {
+        "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "produce_name": "Tomatoes",
+        "category": "VEGETABLES",
+        "unit_price": "1500.00",
+        "quantity_available": 200,
+        "availability_status": "AVAILABLE",
+        "harvest_date": "2026-05-08",
+        "farmer": "f1a2b3c4-d5e6-7890-abcd-ef1234567890"
+      }
+    ]
+    ```
+  </Step>
+
+  <Step title="Create an order">
+    Create a new order by specifying the buyer, farmer, delivery type, and total amount. The `delivery_type` field accepts `DELIVERY` (door delivery) or `PICKUP` (buyer collects from farm).
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/orders/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "buyer": "b1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "farmer": "f1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "delivery_type": "DELIVERY",
+        "total": "3000.00"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "ord12345-abcd-ef12-3456-7890abcdef12",
+      "buyer": "b1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "farmer": "f1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "delivery_type": "DELIVERY",
+      "order_status": "PENDING",
+      "total": "3000.00",
+      "created_at": "2026-05-13T10:00:00Z"
+    }
+    ```
+
+    <Info>
+      The `order_status` starts as `PENDING`. It advances to `PAID` after a successful payment and to `COMPLETED` after delivery confirmation.
+    </Info>
+  </Step>
+
+  <Step title="Add order items">
+    Attach one or more produce items to the order. The `subtotal` is calculated automatically from `quantity` and `unit_price`.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/order-items/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "order": "ord12345-abcd-ef12-3456-7890abcdef12",
+        "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "quantity": 2,
+        "unit_price": "1500.00"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "itm12345-abcd-ef12-3456-7890abcdef12",
+      "order": "ord12345-abcd-ef12-3456-7890abcdef12",
+      "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "quantity": 2,
+      "unit_price": "1500.00",
+      "subtotal": "3000.00"
+    }
+    ```
+
+    Repeat this step for each produce item in the order.
+  </Step>
+
+  <Step title="Initialize payment">
+    Initialize a Squad payment session for the order. AgroPulse creates a `Payment` record and returns a `checkout_url` where the buyer completes payment.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/payments/initialize_payment/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "order_id": "ord12345-abcd-ef12-3456-7890abcdef12"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "payment_id": "pay12345-abcd-ef12-3456-7890abcdef12",
+      "squad_transaction_id": "SQTR_abcdef1234567890",
+      "checkout_url": "https://checkout.squadco.com/SQTR_abcdef1234567890",
+      "amount": "3000.00"
+    }
+    ```
+  </Step>
+
+  <Step title="Complete payment via checkout">
+    Redirect the buyer to `checkout_url`. Squad's hosted checkout page handles card, bank transfer, USSD, and other payment channels.
+
+    Once the buyer completes payment, Squad sends a webhook event to `POST /api/payments/webhook_callback/`. AgroPulse processes the webhook automatically — you do not need to poll for status.
+
+    <Info>
+      For local development, use a tool like [ngrok](https://ngrok.com) to expose your server so Squad can reach the webhook endpoint. See the [webhooks guide](/guides/webhooks) for details.
+    </Info>
+  </Step>
+
+  <Step title="Verify payment">
+    After the webhook is received, or to confirm status at any time, verify the payment by its UUID:
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/payments/pay12345-abcd-ef12-3456-7890abcdef12/verify_payment/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response on success:
+
+    ```json
+    {
+      "id": "pay12345-abcd-ef12-3456-7890abcdef12",
+      "order": "ord12345-abcd-ef12-3456-7890abcdef12",
+      "payment_status": "SUCCESS",
+      "payment_method": "card",
+      "amount": "3000.00",
+      "currency": "NGN",
+      "webhook_recieved": true,
+      "webhook_verified": true,
+      "escrow_enabled": true
+    }
+    ```
+
+    A `payment_status` of `SUCCESS` means funds are held in escrow and the order is ready for delivery. The escrow is released to the farmer after delivery is confirmed.
+  </Step>
+</Steps>
+
+## Order filtering
+
+You can filter orders using query parameters on `GET /api/orders/`:
+
+| Parameter       | Example                    | Description                              |
+| --------------- | -------------------------- | ---------------------------------------- |
+| `order_status`  | `?order_status=PENDING`    | Filter by status: `PENDING`, `PAID`, `COMPLETED`, `CANCELLED` |
+| `delivery_type` | `?delivery_type=DELIVERY`  | Filter by `DELIVERY` or `PICKUP`         |
+| `buyer`         | `?buyer=<uuid>`            | Filter by buyer profile UUID             |
+| `farmer`        | `?farmer=<uuid>`           | Filter by farmer profile UUID            |
+
+To view only your own orders, use the dedicated endpoint:
+
+```bash
+curl -X GET "http://127.0.0.1:8000/api/orders/my_orders/" \
+  -H "Authorization: Bearer <your-access-token>"
+```

@@ -1,0 +1,169 @@
+---
+title: 'Order Items API — line items within an order'
+description: 'Add and retrieve line items within an AgroPulse order. Each item links a produce listing to a quantity and auto-calculates the subtotal on save.'
+---
+
+Order items are the individual produce lines within an order. Each item links a specific `Produce` listing to an `Order` with a quantity and unit price. The `subtotal` field is automatically calculated as `quantity × unit_price` whenever the item is saved — you do not need to provide it. All order items endpoints require authentication. Access is scoped by role: buyers see items from their own orders, farmers see items from orders for their produce, and staff see all items.
+
+---
+
+## List order items
+
+<br />
+
+`GET /api/order-items/`
+
+Returns order items visible to the authenticated user. Requires authentication.
+
+### Query parameters
+
+<ParamField query="order" type="string">
+  Filter by order UUID.
+</ParamField>
+
+<ParamField query="produce" type="string">
+  Filter by produce listing UUID.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort results. Accepted fields: `unit_price`, `quantity`, `created_at`. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+---
+
+## Create an order item
+
+<br />
+
+`POST /api/order-items/`
+
+Creates a new line item within an existing order. The `subtotal` is calculated automatically on save. Requires authentication.
+
+### Request body
+
+<ParamField body="order" type="string" required>
+  UUID of the parent `Order`.
+</ParamField>
+
+<ParamField body="produce" type="string" required>
+  UUID of the `Produce` listing being ordered.
+</ParamField>
+
+<ParamField body="quantity" type="integer" required>
+  Number of units ordered.
+</ParamField>
+
+<ParamField body="unit_price" type="number" required>
+  Price per unit at the time of order as a decimal (up to 10 digits, 2 decimal places). Record this at order time — the produce listing's price may change later.
+</ParamField>
+
+```bash
+curl --request POST \
+  --url 'https://api.agropulse.example.com/api/order-items/' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "order": "b1c2d3e4-f5a6-7890-bcde-f12345678901",
+    "produce": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "quantity": 10,
+    "unit_price": "4.50"
+  }'
+```
+
+---
+
+## Retrieve an order item
+
+<br />
+
+`GET /api/order-items/{id}/`
+
+Returns a single order item by UUID. Requires authentication.
+
+---
+
+## Update an order item
+
+<br />
+
+`PUT /api/order-items/{id}/` or `PATCH /api/order-items/{id}/`
+
+Updates an order item. The `subtotal` is recalculated automatically on save. Requires authentication.
+
+---
+
+## Delete an order item
+
+<br />
+
+`DELETE /api/order-items/{id}/`
+
+Deletes an order item. Requires authentication.
+
+---
+
+## Response fields
+
+<ResponseField name="id" type="string">
+  UUID primary key. Auto-generated, read-only.
+</ResponseField>
+
+<ResponseField name="order" type="string">
+  UUID of the parent `Order`.
+</ResponseField>
+
+<ResponseField name="produce" type="string">
+  UUID of the associated `Produce` listing.
+</ResponseField>
+
+<ResponseField name="produce_name" type="string">
+  Name of the produce item. Read-only, sourced from the produce listing.
+</ResponseField>
+
+<ResponseField name="produce_category" type="string">
+  Category of the produce item. Read-only, sourced from the produce listing. One of `VEGETABLES`, `FRUITS`, `GRAINS`, `DAIRY`, `MEAT`, `OTHER`.
+</ResponseField>
+
+<ResponseField name="quantity" type="integer">
+  Number of units ordered.
+</ResponseField>
+
+<ResponseField name="unit_price" type="string">
+  Price per unit at the time of order as a decimal string.
+</ResponseField>
+
+<ResponseField name="subtotal" type="string">
+  Calculated total for this line item (`quantity × unit_price`). Read-only, auto-calculated on save.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp of when the item was created. Read-only.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string">
+  ISO 8601 timestamp of the last update. Read-only.
+</ResponseField>
+
+---
+
+## Custom actions
+
+### Get items for a specific order
+
+`GET /api/order-items/by_order/?order_id=<ORDER_UUID>`
+
+Returns all items belonging to a specific order. Requires authentication. The `order_id` query parameter is required; omitting it returns a `400` error.
+
+<ParamField query="order_id" type="string" required>
+  UUID of the order whose items you want to retrieve.
+</ParamField>
+
+```bash
+curl --request GET \
+  --url 'https://api.agropulse.example.com/api/order-items/by_order/?order_id=b1c2d3e4-f5a6-7890-bcde-f12345678901' \
+  --header 'Authorization: Bearer <token>'
+```
+
+<Note>
+  The retrieve endpoint for a single order (`GET /api/orders/{id}/`) also returns the full `items` array inline via the `OrderDetailWithItemsSerializer`. Use `by_order` when you need items without fetching the full order object.
+</Note>

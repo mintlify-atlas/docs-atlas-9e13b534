@@ -1,0 +1,125 @@
+---
+title: "Set up the AgroPulse API locally"
+description: "Install Python dependencies, configure environment variables, run PostgreSQL migrations, and start the AgroPulse development server in five steps."
+---
+
+This guide walks you through running the AgroPulse API on your local machine. By the end, you will have a fully functional development server connected to a local PostgreSQL database, with a superuser account ready for testing.
+
+## Prerequisites
+
+Before you begin, make sure you have the following installed:
+
+- **Python 3.12 or newer** — AgroPulse targets Python 3.12+
+- **PostgreSQL** — the API does not support SQLite at runtime
+- **Poetry** — used for dependency management and running management commands
+
+You will also need credentials for a [Squad](https://squadco.com) account to use payment features.
+
+## Setup
+
+<Steps>
+  <Step title="Clone the repository">
+    Clone the AgroPulse API repository and navigate into the project directory:
+
+    ```bash
+    git clone https://github.com/OluwagbeminiyiA/agro_pulse-API.git
+    cd agro_pulse-API
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    Install all Python dependencies using Poetry:
+
+    ```bash
+    poetry install
+    ```
+
+    This installs Django, Django REST Framework, SimpleJWT, django-filter, django-cors-headers, django-otp, and all other packages declared in `pyproject.toml`.
+  </Step>
+
+  <Step title="Configure environment variables">
+    Create a `.env` file (or export the variables directly) with the following required values:
+
+    ```bash
+    # Django core
+    SECRET_KEY=your-django-secret-key
+
+    # Database
+    DATABASE_URL=postgres://user:password@localhost:5432/agropulse
+    # Or use individual DB settings:
+    # DB_NAME=agropulse
+    # DB_USER=your-db-user
+    # DB_PASSWORD=your-db-password
+    # DB_HOST=localhost
+    # DB_PORT=5432
+
+    # Email backend
+    EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+    EMAIL_HOST=smtp.example.com
+    EMAIL_PORT=587
+    EMAIL_HOST_USER=your-email@example.com
+    EMAIL_HOST_PASSWORD=your-email-password
+
+    # Squad payment gateway
+    SQUAD_SECRET_KEY=your-squad-secret-key
+    SQUAD_BASE_URL=https://sandbox-api-d.squadco.com
+    ```
+
+    <Info>
+      Use `SQUAD_BASE_URL=https://sandbox-api-d.squadco.com` for the Squad sandbox environment during development. Switch to the production URL only when going live.
+    </Info>
+  </Step>
+
+  <Step title="Run migrations">
+    Apply all database migrations to set up your PostgreSQL schema:
+
+    ```bash
+    poetry run python -m core_agropulse.manage migrate
+    ```
+  </Step>
+
+  <Step title="Create a superuser">
+    Create an admin account so you can access the Django admin interface and test authenticated endpoints:
+
+    ```bash
+    poetry run python -m core_agropulse.manage createsuperuser
+    ```
+  </Step>
+
+  <Step title="Start the development server">
+    Start the local development server on port 8000:
+
+    ```bash
+    poetry run python -m core_agropulse.manage runserver
+    ```
+
+    The API will be available at `http://127.0.0.1:8000/`.
+  </Step>
+</Steps>
+
+## Makefile shortcuts
+
+The repository includes a `Makefile` with convenience targets that wrap the Poetry commands above:
+
+| Target            | Command                                                           | Description                          |
+| ----------------- | ----------------------------------------------------------------- | ------------------------------------ |
+| `make run-server` | `poetry run python -m core_agropulse.manage runserver`            | Start the development server         |
+| `make migrations` | `poetry run python -m core_agropulse.manage makemigrations`       | Generate new migration files         |
+| `make migrate`    | `poetry run python -m core_agropulse.manage migrate`              | Apply pending migrations             |
+| `make lint`       | `poetry run pre-commit run --all-files`                           | Run all pre-commit linting hooks     |
+| `make test`       | *(see running tests below)*                                       | Run the test suite                   |
+
+## Running tests
+
+Run the full test suite:
+
+```bash
+poetry run python -m core_agropulse.manage test
+```
+
+Run tests for a specific app with verbose output:
+
+```bash
+poetry run python -m core_agropulse.manage test core_agropulse.payments.tests -v 2
+poetry run python -m core_agropulse.manage test core_agropulse.subscriptions.tests -v 2
+```

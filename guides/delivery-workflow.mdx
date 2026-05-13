@@ -1,0 +1,200 @@
+---
+title: "Manage deliveries and track shipments"
+description: "Assign a rider to a delivery, confirm pickup, start transit, and confirm final delivery using the AgroPulse delivery tracking endpoints."
+---
+
+This guide explains the delivery lifecycle in AgroPulse for operations teams and transporters. It covers how to create a delivery after an order is paid, assign a rider, and advance the delivery through each status stage through to completion. Confirming delivery triggers automatic escrow release and rider earnings calculation.
+
+All endpoints require a valid JWT token unless noted.
+
+## Delivery statuses
+
+A delivery moves through four statuses in order:
+
+| Status       | Meaning                                                  |
+| ------------ | -------------------------------------------------------- |
+| `PENDING`    | Delivery created, awaiting rider assignment and pickup   |
+| `PICKED_UP`  | Rider has collected the produce from the farmer          |
+| `IN_TRANSIT` | Produce is on the way to the buyer                       |
+| `DELIVERED`  | Buyer has received the produce; order marked `COMPLETED` |
+
+Status transitions are strictly enforced. For example, you cannot call `start_transit` unless the delivery is in `PICKED_UP` status.
+
+## Delivery workflow
+
+<Steps>
+  <Step title="List available riders">
+    Before creating a delivery, check which transporters have capacity. A transporter is considered available if they have fewer than 5 active deliveries.
+
+    ```bash
+    curl -X GET "http://127.0.0.1:8000/api/deliveries/available_riders/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    [
+      {
+        "id": "t1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "name": "Emeka Okafor",
+        "email": "emeka@example.com",
+        "phone": "+2348012345678",
+        "vehicle_type": "Motorcycle",
+        "plate_number": "ABC-123EK",
+        "service_area": "Lagos Island",
+        "active_deliveries": 2,
+        "is_available": true
+      }
+    ]
+    ```
+  </Step>
+
+  <Step title="Create a delivery">
+    Create a delivery record for a paid order. Only orders with `delivery_type` of `DELIVERY` (not `PICKUP`) can have a delivery record.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/deliveries/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "order": "ord12345-abcd-ef12-3456-7890abcdef12",
+        "transporter": "t1a2b3c4-d5e6-7890-abcd-ef1234567890",
+        "delivery_address": "14 Broad Street, Lagos Island"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "del12345-abcd-ef12-3456-7890abcdef12",
+      "order": "ord12345-abcd-ef12-3456-7890abcdef12",
+      "transporter": "t1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "delivery_status": "PENDING",
+      "delivery_address": "14 Broad Street, Lagos Island",
+      "created_at": "2026-05-13T11:00:00Z"
+    }
+    ```
+  </Step>
+
+  <Step title="Assign a rider">
+    If you need to reassign the transporter after creation, use the `assign_rider` action. The endpoint checks that the transporter has available capacity before assigning.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/deliveries/del12345-abcd-ef12-3456-7890abcdef12/assign_rider/" \
+      -H "Authorization: Bearer <your-access-token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "transporter_id": "t1a2b3c4-d5e6-7890-abcd-ef1234567890"
+      }'
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "del12345-abcd-ef12-3456-7890abcdef12",
+      "transporter": "t1a2b3c4-d5e6-7890-abcd-ef1234567890",
+      "delivery_status": "PENDING"
+    }
+    ```
+
+    <Warning>
+      If the transporter already has 5 active deliveries, the request returns a `400` error: `"Transporter has reached maximum delivery capacity"`.
+    </Warning>
+  </Step>
+
+  <Step title="Confirm pickup">
+    The rider calls this endpoint when they have collected the produce from the farmer. The `delivery_status` advances from `PENDING` to `PICKED_UP` and a `picked_up_at` timestamp is recorded.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/deliveries/del12345-abcd-ef12-3456-7890abcdef12/pickup_confirmation/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "del12345-abcd-ef12-3456-7890abcdef12",
+      "delivery_status": "PICKED_UP",
+      "picked_up_at": "2026-05-13T12:30:00Z"
+    }
+    ```
+  </Step>
+
+  <Step title="Start transit">
+    Mark the delivery as in transit once the rider is on the way to the buyer. The delivery must be in `PICKED_UP` status first.
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/deliveries/del12345-abcd-ef12-3456-7890abcdef12/start_transit/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "del12345-abcd-ef12-3456-7890abcdef12",
+      "delivery_status": "IN_TRANSIT"
+    }
+    ```
+  </Step>
+
+  <Step title="Confirm delivery">
+    Call this endpoint when the buyer has received the produce. This action:
+
+    - Sets `delivery_status` to `DELIVERED` and records a `delivered_at` timestamp
+    - Marks the order as `COMPLETED`
+    - Creates a `RiderEarnings` record (10% of the order total)
+
+    ```bash
+    curl -X POST "http://127.0.0.1:8000/api/deliveries/del12345-abcd-ef12-3456-7890abcdef12/delivery_confirmation/" \
+      -H "Authorization: Bearer <your-access-token>"
+    ```
+
+    Example response:
+
+    ```json
+    {
+      "id": "del12345-abcd-ef12-3456-7890abcdef12",
+      "delivery_status": "DELIVERED",
+      "delivered_at": "2026-05-13T15:45:00Z"
+    }
+    ```
+
+    <Info>
+      After delivery is confirmed, an operations admin can release the escrowed funds to the farmer via `POST /api/escrow/{id}/release_funds/`.
+    </Info>
+  </Step>
+</Steps>
+
+## Filtering deliveries
+
+Filter deliveries using query parameters on `GET /api/deliveries/`:
+
+| Parameter         | Example                             | Description                                    |
+| ----------------- | ----------------------------------- | ---------------------------------------------- |
+| `delivery_status` | `?delivery_status=IN_TRANSIT`       | Filter by status: `PENDING`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED` |
+| `transporter`     | `?transporter=<uuid>`               | Filter by transporter profile UUID             |
+
+You can also search by `delivery_address` or buyer business name using the `?search=` parameter.
+
+## Rider-specific endpoints
+
+Transporters can use these endpoints to view their own workload without admin access:
+
+```bash
+# All deliveries assigned to the authenticated transporter
+curl -X GET "http://127.0.0.1:8000/api/deliveries/my_deliveries/" \
+  -H "Authorization: Bearer <your-access-token>"
+```
+
+```bash
+# Earnings summary for the authenticated transporter
+curl -X GET "http://127.0.0.1:8000/api/rider-earnings/my_earnings/" \
+  -H "Authorization: Bearer <your-access-token>"
+```
+
+The `my_earnings` endpoint returns total earned, total paid, total pending, and a list of individual earnings records.

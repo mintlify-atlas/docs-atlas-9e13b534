@@ -1,0 +1,169 @@
+---
+title: "AgroPulse REST API overview"
+description: "Overview of the AgroPulse REST API: base URL, authentication, request format, response structure, filtering, pagination, and error codes."
+---
+
+AgroPulse exposes a JSON REST API built on Django REST Framework. Every resource — users, produce, orders, deliveries, payments, and subscriptions — is available under the `/api/` prefix. This page covers everything you need to start making requests.
+
+## Base URL
+
+All requests in local development target:
+
+```
+http://localhost:8000
+```
+
+Prefix every path below with this base URL. For example, the users list is at `http://localhost:8000/api/users/`.
+
+## Authentication
+
+Most endpoints require a JWT access token. Pass the token in the `Authorization` header:
+
+```
+Authorization: Bearer <access_token>
+```
+
+**Obtaining a token**
+
+POST your credentials to `/api/token/` to receive an `access` token and a `refresh` token:
+
+```bash
+curl -X POST http://localhost:8000/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "farmer@example.com", "password": "yourpassword"}'
+```
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5..."
+}
+```
+
+Use the `access` token in subsequent requests. When it expires, exchange the `refresh` token at `POST /api/token/refresh/` for a new pair.
+
+Alternatively, you can log in via `POST /api/users/login/`, which returns `access`, `refresh`, and the full `user` object in one step.
+
+**Authenticated request example**
+
+```bash
+curl http://localhost:8000/api/farmers/ \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5..."
+```
+
+## Request format
+
+- Set `Content-Type: application/json` on all `POST`, `PUT`, and `PATCH` requests.
+- All resource IDs are UUIDs (e.g., `"3fa85f64-5717-4562-b3fc-2c963f66afa6"`).
+- Send request bodies as JSON objects.
+
+```bash
+curl -X POST http://localhost:8000/api/users/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "full_name": "Ada Okafor",
+    "email": "ada@example.com",
+    "phone_number": "+2348012345678",
+    "password": "securepassword",
+    "password_confirm": "securepassword",
+    "role": "SELLER"
+  }'
+```
+
+## Response format
+
+All responses are JSON.
+
+- **List endpoints** return a JSON array: `[{...}, {...}]`
+- **Detail endpoints** return a single JSON object: `{...}`
+- **Delete endpoints** return `204 No Content` with an empty body.
+
+## Filtering, search, and ordering
+
+Most list endpoints support the following query parameters:
+
+| Parameter  | Description                                                        | Example                         |
+| ---------- | ------------------------------------------------------------------ | ------------------------------- |
+| `search`   | Full-text search across relevant fields.                           | `?search=tomatoes`              |
+| `ordering` | Sort results by a field name. Prefix with `-` for descending.      | `?ordering=-created_at`         |
+
+Resource-specific filters are also available on some endpoints:
+
+| Endpoint              | Filter parameter    | Accepted values                                                               |
+| --------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `GET /api/orders/`    | `?order_status=`    | `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`       |
+| `GET /api/orders/`    | `?buyer=`           | UUID of a buyer profile                                                        |
+| `GET /api/orders/`    | `?farmer=`          | UUID of a farmer profile                                                       |
+| `GET /api/deliveries/`| `?delivery_status=` | `PENDING`, `PICKED_UP`, `IN_TRANSIT`, `DELIVERED`                             |
+| `GET /api/deliveries/`| `?transporter=`     | UUID of a transporter profile                                                  |
+| `GET /api/escrow/`    | `?release_status=`  | `HELD`, `RELEASED`, `DISPUTED`                                                 |
+| `GET /api/escrow/`    | `?farmer=`          | UUID of a farmer profile                                                       |
+
+## Error responses
+
+The API uses standard HTTP status codes. On errors, the response body is a JSON object with field-level messages.
+
+| Status | Meaning                                               |
+| ------ | ----------------------------------------------------- |
+| 200    | Request succeeded.                                    |
+| 201    | Resource created successfully.                        |
+| 204    | Resource deleted — no response body.                  |
+| 400    | Validation error — check the response body for detail.|
+| 401    | Missing or invalid authentication credentials.        |
+| 403    | Authenticated but not authorised for this action.     |
+| 404    | Resource not found.                                   |
+
+**Example error body (400)**
+
+```json
+{
+  "password": ["Passwords do not match."]
+}
+```
+
+**Example error body (401)**
+
+```json
+{
+  "detail": "Authentication credentials were not provided."
+}
+```
+
+## OpenAPI schema
+
+The full machine-readable schema is available at runtime:
+
+- **Raw schema (YAML):** `GET /api/schema/`
+- **Swagger UI:** `GET /api/schema/swagger-ui/`
+
+## Resource reference
+
+<CardGroup cols={3}>
+  <Card title="Users" icon="user" href="/api-reference/users">
+    Registration, login, and profile retrieval.
+  </Card>
+  <Card title="Farmers" icon="wheat" href="/api-reference/farmers">
+    Farmer profiles with farm name, location, and trust score.
+  </Card>
+  <Card title="Buyers" icon="shopping-cart" href="/api-reference/buyers">
+    Buyer profiles with business name, type, and delivery location.
+  </Card>
+  <Card title="Transporters" icon="truck" href="/api-reference/transporters">
+    Rider profiles with vehicle type, plate number, and service area.
+  </Card>
+  <Card title="Produce" icon="leaf" href="/api-reference/produce">
+    Listings of agricultural produce offered by farmers.
+  </Card>
+  <Card title="Orders" icon="package" href="/api-reference/orders">
+    Buyer orders placed against farmer produce listings.
+  </Card>
+  <Card title="Deliveries" icon="map-pin" href="/api-reference/deliveries">
+    Delivery lifecycle management and rider assignment.
+  </Card>
+  <Card title="Payments" icon="credit-card" href="/api-reference/payments">
+    Payment records, escrow accounts, and payout tracking.
+  </Card>
+  <Card title="Subscriptions" icon="repeat" href="/api-reference/subscriptions">
+    Recurring produce orders between buyers and farmers.
+  </Card>
+</CardGroup>

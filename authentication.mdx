@@ -1,0 +1,190 @@
+---
+title: "Authenticate with AgroPulse API"
+description: "AgroPulse uses JWT tokens for authentication. Learn how to obtain tokens, refresh them, verify your email with OTP, and handle auth errors."
+---
+
+AgroPulse uses JSON Web Tokens (JWT) for authentication, powered by [SimpleJWT](https://django-rest-framework-simplejwt.readthedocs.io/). Every authenticated request requires a short-lived **access token** in the `Authorization` header. When the access token expires, use a longer-lived **refresh token** to obtain a new one without re-entering your password.
+
+<Note>
+  All endpoints except `POST /api/token/`, `POST /api/token/refresh/`, and the Squad webhook callback require a valid JWT access token in the `Authorization` header.
+</Note>
+
+## Obtaining tokens
+
+Send your email and password to `POST /api/token/` to receive both tokens.
+
+**Request body:**
+
+```json
+{
+  "email": "ada@example.com",
+  "password": "strongpassword123"
+}
+```
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8000/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "ada@example.com",
+    "password": "strongpassword123"
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+Alternatively, use the `POST /api/users/login/` action, which returns the same tokens alongside the full user object:
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "full_name": "Ada Okafor",
+    "email": "ada@example.com",
+    "phone_number": "+2348012345678",
+    "role": "BUYER",
+    "is_active": true,
+    "farmer_profile": null,
+    "buyer_profile": null,
+    "transporter_profile": null,
+    "created_at": "2026-05-13T10:00:00Z",
+    "updated_at": "2026-05-13T10:00:00Z"
+  }
+}
+```
+
+## Using tokens
+
+Include the access token in the `Authorization` header of every request using the `Bearer` scheme:
+
+```bash
+curl http://localhost:8000/api/produces/ \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+The header format is:
+
+```http
+Authorization: Bearer {access_token}
+```
+
+## Refreshing tokens
+
+When your access token expires, send the refresh token to `POST /api/token/refresh/` to get a new access token without re-authenticating.
+
+**Example:**
+
+<CodeGroup>
+  ```bash Request
+  curl -X POST http://localhost:8000/api/token/refresh/ \
+    -H "Content-Type: application/json" \
+    -d '{
+      "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    }'
+  ```
+
+  ```json Response
+  {
+    "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  }
+  ```
+</CodeGroup>
+
+Use the new `access` token for subsequent requests. If the refresh token itself has expired, the user must authenticate again via `POST /api/token/`.
+
+## Email OTP verification
+
+AgroPulse supports email-based one-time password (OTP) verification using `django-otp`. Two views implement this flow — `EmailOTPRequestView` and `EmailOTPVerifyView` — both of which require a valid Bearer token. Both views are defined in `accounts/views.py` but must be registered in your URL configuration before they are accessible. Check your project's `urls.py` for the paths they are mounted at.
+
+**Request an OTP** — `POST` to the OTP request endpoint with your Bearer token. The server sends a one-time code to the authenticated user's registered email address and responds with:
+
+```json
+{
+  "message": "OTP sent to ada@example.com"
+}
+```
+
+**Verify the OTP** — submit the 6-character code received by email to the verify endpoint. The request body requires a single `token` field:
+
+<CodeGroup>
+  ```bash Request
+  curl -X POST http://localhost:8000/api/otp/verify/ \
+    -H "Authorization: Bearer {access_token}" \
+    -H "Content-Type: application/json" \
+    -d '{
+      "token": "482910"
+    }'
+  ```
+
+  ```json Response
+  {
+    "message": "Login verification complete",
+    "verified": true
+  }
+  ```
+</CodeGroup>
+
+Once verified, the user's OTP session is marked as active for the duration of the Django session.
+
+## Token lifetimes
+
+Access tokens expire after 60 minutes by default. Refresh tokens are valid for 1 day. Both lifetimes are configured in `SIMPLE_JWT` inside `settings.py` and can be adjusted per environment.
+
+The default configuration in this project is:
+
+```python
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
+    "UPDATE_LAST_LOGIN": True,
+}
+```
+
+## Error responses
+
+**401 Unauthorized** — returned when no token is provided, the token is invalid, or the token has expired:
+
+```json
+{
+  "detail": "Authentication credentials were not provided."
+}
+```
+
+```json
+{
+  "detail": "Given token not valid for any token type",
+  "code": "token_not_valid",
+  "messages": [
+    {
+      "token_class": "AccessToken",
+      "token_type": "access",
+      "message": "Token is invalid or expired"
+    }
+  ]
+}
+```
+
+**400 Bad Request** — returned when required fields are missing or credentials are invalid:
+
+```json
+{
+  "non_field_errors": ["Invalid email or password"]
+}
+```
+
+```json
+{
+  "error": "Invalid or expired token"
+}
+```

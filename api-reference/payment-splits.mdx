@@ -1,0 +1,107 @@
+---
+title: "Payment Splits API — view fee distribution"
+description: "Payment splits show how each order payment is divided between the farmer, delivery rider, and AgroPulse platform fee. This is a read-only resource."
+---
+
+When a payment succeeds, AgroPulse automatically creates a `PaymentSplit` record that records exactly how the total is divided between the farmer, the delivery rider, and the platform. This resource is read-only — splits are calculated by the system, not created manually.
+
+## PaymentSplit fields
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | UUID | Unique identifier |
+| `payment` | UUID | The associated payment |
+| `farmer_amount` | decimal | Amount allocated to the farmer (NGN) |
+| `rider_amount` | decimal | Amount allocated to the delivery rider (NGN) |
+| `platform_fee` | decimal | Platform commission retained (NGN) |
+| `farmer_processed` | boolean | Whether farmer payout has been triggered |
+| `rider_processed` | boolean | Whether rider payout has been triggered |
+| `created_at` | datetime | When the split was created |
+| `updated_at` | datetime | Last update timestamp |
+
+## Endpoints
+
+### List payment splits
+
+```bash
+GET /api/payment-splits/
+```
+
+Returns all payment split records.
+
+**Query parameters**
+
+<ParamField query="ordering" type="string">
+  Field to order results by. Prefix with `-` for descending (e.g. `-created_at`).
+</ParamField>
+
+```bash
+curl -X GET http://localhost:8000/api/payment-splits/ \
+  -H "Authorization: Bearer <access_token>"
+```
+
+```json
+[
+  {
+    "id": "a1b2c3d4-0000-0000-0000-000000000001",
+    "payment": "e5f6g7h8-0000-0000-0000-000000000002",
+    "farmer_amount": "4200.00",
+    "rider_amount": "500.00",
+    "platform_fee": "300.00",
+    "farmer_processed": false,
+    "rider_processed": false,
+    "created_at": "2024-11-15T09:00:00Z",
+    "updated_at": "2024-11-15T09:00:00Z"
+  }
+]
+```
+
+---
+
+### Retrieve a payment split
+
+```bash
+GET /api/payment-splits/{id}/
+```
+
+Returns a single payment split by UUID.
+
+<ResponseField name="id" type="string (UUID)">
+  Unique payment split identifier
+</ResponseField>
+
+<ResponseField name="payment" type="string (UUID)">
+  The payment this split belongs to
+</ResponseField>
+
+<ResponseField name="farmer_amount" type="string (decimal)">
+  Amount due to the farmer in NGN
+</ResponseField>
+
+<ResponseField name="rider_amount" type="string (decimal)">
+  Amount due to the rider in NGN
+</ResponseField>
+
+<ResponseField name="platform_fee" type="string (decimal)">
+  Platform commission in NGN
+</ResponseField>
+
+<ResponseField name="farmer_processed" type="boolean">
+  `true` once the farmer payout record has been created
+</ResponseField>
+
+<ResponseField name="rider_processed" type="boolean">
+  `true` once the rider payout record has been created
+</ResponseField>
+
+<ResponseField name="created_at" type="string (datetime)">
+  Creation timestamp
+</ResponseField>
+
+<ResponseField name="updated_at" type="string (datetime)">
+  Last update timestamp
+</ResponseField>
+
+<Note>
+Payment splits are created automatically by the system when a payment is verified. You cannot create or modify splits via the API — use the [Payouts API](/api-reference/payouts) to track disbursements.
+</Note>

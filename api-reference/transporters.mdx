@@ -1,0 +1,169 @@
+---
+title: "Transporters API — rider profile endpoints"
+description: "Create and manage transporter profiles in AgroPulse. TransporterProfile stores vehicle type, plate number, and service area for delivery riders."
+---
+
+`TransporterProfile` (also referred to as a rider profile) extends the base user account with the vehicle and coverage details needed to assign deliveries. Each profile is linked to exactly one `User` via a one-to-one relationship and is automatically associated with the authenticated user on creation. All transporter endpoints require authentication.
+
+<Note>
+  The authenticated user's `role` must be `TRANSPORTER` before creating a transporter profile. Attempting to create a profile with a different role will result in a `403` error.
+</Note>
+
+## Endpoints
+
+### List transporter profiles
+
+`GET /api/transporters/`
+
+Returns transporter profiles visible to the current user. Staff users receive all profiles; non-staff users receive only their own profile.
+
+**Query parameters**
+
+<ParamField query="search" type="string">
+  Full-text search across transporter profile fields.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Field name to sort by. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+**Response** `200 OK` — array of transporter profile objects.
+
+<ResponseField name="id" type="string (UUID)" required>
+  Unique identifier for the transporter profile.
+</ResponseField>
+<ResponseField name="user" type="string (UUID)" required>
+  UUID of the linked `User` account.
+</ResponseField>
+<ResponseField name="user_email" type="string" required>
+  Email address of the linked user (read-only).
+</ResponseField>
+<ResponseField name="user_full_name" type="string" required>
+  Full name of the linked user (read-only).
+</ResponseField>
+<ResponseField name="vehicle_type" type="string" required>
+  Type of vehicle used for deliveries (e.g., `"Motorcycle"`, `"Van"`). Maximum 255 characters.
+</ResponseField>
+<ResponseField name="plate_number" type="string" required>
+  Vehicle registration plate number. Maximum 50 characters.
+</ResponseField>
+<ResponseField name="service_area" type="string" required>
+  Geographic area or region the rider covers. Maximum 255 characters.
+</ResponseField>
+<ResponseField name="created_at" type="string (datetime)" required>
+  ISO 8601 timestamp of profile creation.
+</ResponseField>
+<ResponseField name="updated_at" type="string (datetime)" required>
+  ISO 8601 timestamp of last update.
+</ResponseField>
+
+---
+
+### Create transporter profile
+
+`POST /api/transporters/`
+
+Creates a transporter profile for the authenticated user. The `user` field is set automatically from the request token — do not include it in the body.
+
+```bash
+curl -X POST http://localhost:8000/api/transporters/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "vehicle_type": "Motorcycle",
+    "plate_number": "LND-123AB",
+    "service_area": "Mainland Lagos"
+  }'
+```
+
+**Request body**
+
+<ParamField body="vehicle_type" type="string" required>
+  Type of vehicle used for deliveries. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="plate_number" type="string" required>
+  Vehicle registration plate number. Maximum 50 characters.
+</ParamField>
+
+<ParamField body="service_area" type="string" required>
+  Geographic area or region the rider covers. Maximum 255 characters.
+</ParamField>
+
+**Response** `201 Created` — the created transporter profile object.
+
+```json
+{
+  "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+  "user": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "user_email": "emeka@example.com",
+  "user_full_name": "Emeka Nwosu",
+  "vehicle_type": "Motorcycle",
+  "plate_number": "LND-123AB",
+  "service_area": "Mainland Lagos",
+  "created_at": "2024-01-15T12:00:00Z",
+  "updated_at": "2024-01-15T12:00:00Z"
+}
+```
+
+---
+
+### Retrieve transporter profile
+
+`GET /api/transporters/{id}/`
+
+Returns a single transporter profile by its UUID.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the transporter profile to retrieve.
+</ParamField>
+
+**Response** `200 OK` — transporter profile object (same shape as the list response).
+
+---
+
+### Update transporter profile
+
+`PUT /api/transporters/{id}/` — full update. All writable fields must be included.
+
+`PATCH /api/transporters/{id}/` — partial update. Include only the fields you want to change.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the transporter profile to update.
+</ParamField>
+
+**Writable request fields**
+
+<ParamField body="vehicle_type" type="string">
+  Updated vehicle type.
+</ParamField>
+
+<ParamField body="plate_number" type="string">
+  Updated plate number.
+</ParamField>
+
+<ParamField body="service_area" type="string">
+  Updated service area.
+</ParamField>
+
+**Response** `200 OK` — the updated transporter profile object.
+
+---
+
+### Delete transporter profile
+
+`DELETE /api/transporters/{id}/`
+
+Permanently deletes the transporter profile. The linked `User` account is not deleted.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the transporter profile to delete.
+</ParamField>
+
+**Response** `204 No Content`

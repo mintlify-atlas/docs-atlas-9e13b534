@@ -1,0 +1,135 @@
+{
+  "projectType": "api-service",
+  "projectName": "AgroPulse API",
+  "projectDescription": "An AI-powered agricultural commerce REST API connecting farmers, buyers, and riders with produce management, orders, delivery tracking, escrow payments, and recurring subscriptions.",
+  "theme": "luma",
+  "primaryColor": "#3D8B37",
+  "lightColor": "#E8F5E2",
+  "darkColor": "#1A4D17",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "authentication"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/roles-and-profiles",
+              "concepts/order-lifecycle",
+              "concepts/payment-flow"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/setup",
+              "guides/placing-an-order",
+              "guides/delivery-workflow",
+              "guides/subscriptions",
+              "guides/webhooks"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api-reference/overview"
+            ]
+          },
+          {
+            "group": "Users & Profiles",
+            "pages": [
+              "api-reference/users",
+              "api-reference/farmers",
+              "api-reference/buyers",
+              "api-reference/transporters"
+            ]
+          },
+          {
+            "group": "Produce & Orders",
+            "pages": [
+              "api-reference/produce",
+              "api-reference/orders",
+              "api-reference/order-items"
+            ]
+          },
+          {
+            "group": "Delivery",
+            "pages": [
+              "api-reference/deliveries"
+            ]
+          },
+          {
+            "group": "Payments",
+            "pages": [
+              "api-reference/payments",
+              "api-reference/escrow",
+              "api-reference/payouts",
+              "api-reference/payment-splits"
+            ]
+          },
+          {
+            "group": "Subscriptions",
+            "pages": [
+              "api-reference/subscriptions"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "JWT authentication with OTP email verification",
+    "Role-based access control for buyers, farmers, and transporters",
+    "Produce catalog with category filtering and availability tracking",
+    "Order management with full status lifecycle (PENDING → PAID → IN_TRANSIT → COMPLETED)",
+    "Delivery tracking with rider assignment and pickup/delivery confirmation",
+    "Squad payment gateway integration for payment initiation and verification",
+    "Escrow-based payment holding with release on delivery confirmation",
+    "Payment splits between farmers, riders, and platform",
+    "Payout management to farmers and riders via virtual accounts",
+    "Recurring subscriptions with daily/weekly/monthly frequency and pause/resume/cancel support"
+  ],
+  "publicApiSurface": [
+    "POST /api/token/ — Obtain JWT access and refresh tokens",
+    "POST /api/token/refresh/ — Refresh JWT access token",
+    "GET/POST /api/users/ — List and create users",
+    "GET/POST /api/farmers/ — List and create farmer profiles",
+    "GET/POST /api/buyers/ — List and create buyer profiles",
+    "GET/POST /api/transporters/ — List and create transporter profiles",
+    "GET/POST /api/produce/ — List and create produce listings",
+    "GET/POST /api/orders/ — List and create orders",
+    "GET/POST /api/order-items/ — List and create order items",
+    "PATCH /api/orders/{id}/update_status/ — Update order status",
+    "GET/POST /api/deliveries/ — List and create deliveries",
+    "POST /api/deliveries/{id}/assign_rider/ — Assign a rider to a delivery",
+    "POST /api/deliveries/{id}/pickup_confirmation/ — Confirm pickup",
+    "POST /api/deliveries/{id}/start_transit/ — Start transit",
+    "POST /api/deliveries/{id}/delivery_confirmation/ — Confirm delivery",
+    "GET /api/deliveries/available_riders/ — List available riders",
+    "POST /api/payments/initialize_payment/ — Initialize payment for an order",
+    "POST /api/payments/{id}/verify_payment/ — Verify payment",
+    "POST /api/payments/webhook_callback/ — Squad webhook handler",
+    "GET /api/escrow/ — List escrow accounts",
+    "POST /api/escrow/{id}/release_funds/ — Release escrowed funds",
+    "GET/POST /api/payouts/ — List and create payouts",
+    "POST /api/payouts/{id}/mark_completed/ — Mark payout as completed",
+    "GET /api/payment-splits/ — List payment splits",
+    "GET/POST /api/subscriptions/ — List and create subscriptions",
+    "POST /api/subscriptions/{id}/pause/ — Pause a subscription",
+    "POST /api/subscriptions/{id}/resume/ — Resume a subscription",
+    "POST /api/subscriptions/{id}/cancel/ — Cancel a subscription"
+  ]
+}

@@ -1,0 +1,165 @@
+---
+title: "Buyers API — buyer profile endpoints"
+description: "Manage buyer profiles in AgroPulse. BuyerProfile stores business name, buyer type (INDIVIDUAL, RESTAURANT, WHOLESALER), and delivery location."
+---
+
+`BuyerProfile` extends the base user account with buyer-specific fields. Each profile belongs to exactly one `User` record and is automatically linked to the authenticated user on creation. All buyer endpoints require authentication.
+
+## Endpoints
+
+### List buyer profiles
+
+`GET /api/buyers/`
+
+Returns buyer profiles visible to the current user. Staff users receive all profiles; non-staff users receive only their own profile.
+
+**Query parameters**
+
+<ParamField query="search" type="string">
+  Full-text search across buyer profile fields.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Field name to sort by. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+**Response** `200 OK` — array of buyer profile objects.
+
+<ResponseField name="id" type="string (UUID)" required>
+  Unique identifier for the buyer profile.
+</ResponseField>
+<ResponseField name="user" type="string (UUID)" required>
+  UUID of the linked `User` account.
+</ResponseField>
+<ResponseField name="user_email" type="string" required>
+  Email address of the linked user (read-only).
+</ResponseField>
+<ResponseField name="user_full_name" type="string" required>
+  Full name of the linked user (read-only).
+</ResponseField>
+<ResponseField name="business_name" type="string">
+  Optional trading name for the buyer's business.
+</ResponseField>
+<ResponseField name="buyer_type" type="string" required>
+  Category of buyer. One of `INDIVIDUAL`, `RESTAURANT`, or `WHOLESALER`.
+</ResponseField>
+<ResponseField name="location" type="string" required>
+  Delivery address or location for the buyer. Maximum 255 characters.
+</ResponseField>
+<ResponseField name="created_at" type="string (datetime)" required>
+  ISO 8601 timestamp of profile creation.
+</ResponseField>
+<ResponseField name="updated_at" type="string (datetime)" required>
+  ISO 8601 timestamp of last update.
+</ResponseField>
+
+---
+
+### Create buyer profile
+
+`POST /api/buyers/`
+
+Creates a buyer profile for the authenticated user. The `user` field is set automatically from the request token.
+
+```bash
+curl -X POST http://localhost:8000/api/buyers/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "business_name": "City Fresh Supplies",
+    "buyer_type": "WHOLESALER",
+    "location": "Lagos Island, Lagos State"
+  }'
+```
+
+**Request body**
+
+<ParamField body="buyer_type" type="string" required>
+  Category of buyer. One of `INDIVIDUAL`, `RESTAURANT`, or `WHOLESALER`.
+</ParamField>
+
+<ParamField body="location" type="string" required>
+  Delivery address or area for the buyer. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="business_name" type="string">
+  Optional trading name for the buyer's business. Maximum 255 characters. Omit or set to `null` for individual buyers.
+</ParamField>
+
+**Response** `201 Created` — the created buyer profile object.
+
+```json
+{
+  "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "user": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "user_email": "chidi@example.com",
+  "user_full_name": "Chidi Eze",
+  "business_name": "City Fresh Supplies",
+  "buyer_type": "WHOLESALER",
+  "location": "Lagos Island, Lagos State",
+  "created_at": "2024-01-15T11:00:00Z",
+  "updated_at": "2024-01-15T11:00:00Z"
+}
+```
+
+---
+
+### Retrieve buyer profile
+
+`GET /api/buyers/{id}/`
+
+Returns a single buyer profile by its UUID.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the buyer profile to retrieve.
+</ParamField>
+
+**Response** `200 OK` — buyer profile object (same shape as the list response).
+
+---
+
+### Update buyer profile
+
+`PUT /api/buyers/{id}/` — full update. All writable fields must be included.
+
+`PATCH /api/buyers/{id}/` — partial update. Include only the fields you want to change.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the buyer profile to update.
+</ParamField>
+
+**Writable request fields**
+
+<ParamField body="buyer_type" type="string">
+  Updated buyer category. One of `INDIVIDUAL`, `RESTAURANT`, or `WHOLESALER`.
+</ParamField>
+
+<ParamField body="location" type="string">
+  Updated delivery location.
+</ParamField>
+
+<ParamField body="business_name" type="string">
+  Updated business name.
+</ParamField>
+
+**Response** `200 OK` — the updated buyer profile object.
+
+---
+
+### Delete buyer profile
+
+`DELETE /api/buyers/{id}/`
+
+Permanently deletes the buyer profile. The linked `User` account is not deleted.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the buyer profile to delete.
+</ParamField>
+
+**Response** `204 No Content`

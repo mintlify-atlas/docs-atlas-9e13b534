@@ -1,0 +1,292 @@
+---
+title: 'Payments API — initialize, verify, and track payments'
+description: 'Initialize Squad payments for orders, verify transactions via webhook or manual check, and track payment status through PENDING, SUCCESS, and FAILED.'
+---
+
+AgroPulse integrates with the Squad payment gateway. When a buyer is ready to pay, the API creates a checkout URL via Squad. Payments move through `PENDING`, `SUCCESS`, and `FAILED` states and are verified either by a Squad webhook callback or by calling the manual verify endpoint. All endpoints except `webhook_callback` require authentication; access is scoped by role — buyers see payments for their own orders, farmers see payments on orders placed with them, and staff see all payments.
+
+---
+
+## List payments
+
+<br />
+
+`GET /api/payments/`
+
+Returns payments visible to the authenticated user. Requires authentication.
+
+### Query parameters
+
+<ParamField query="payment_status" type="string">
+  Filter by payment status. One of `PENDING`, `SUCCESS`, `FAILED`, `REFUNDED`.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort results. Accepted fields: `created_at`, `amount`. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+---
+
+## Create a payment
+
+<br />
+
+`POST /api/payments/`
+
+Creates a payment record. Requires authentication.
+
+### Request body
+
+<ParamField body="order" type="string" required>
+  UUID of the order this payment is for.
+</ParamField>
+
+<ParamField body="amount" type="number" required>
+  Payment amount as a decimal (up to 10 digits, 2 decimal places).
+</ParamField>
+
+<ParamField body="currency" type="string">
+  Currency code. One of `NGN`, `USD`. Defaults to `NGN`.
+</ParamField>
+
+<ParamField body="payment_method" type="string">
+  Payment method used. Defaults to `card`.
+</ParamField>
+
+---
+
+## Retrieve a payment
+
+<br />
+
+`GET /api/payments/{id}/`
+
+Returns a single payment by UUID. Uses `PaymentDetailSerializer`, which includes expanded `order_details`, `escrow_details`, and `split_details` nested objects. Requires authentication.
+
+---
+
+## Update a payment
+
+<br />
+
+`PUT /api/payments/{id}/` or `PATCH /api/payments/{id}/`
+
+Updates a payment record. Requires authentication.
+
+---
+
+## Delete a payment
+
+<br />
+
+`DELETE /api/payments/{id}/`
+
+Deletes a payment record. Requires authentication.
+
+---
+
+## Response fields
+
+The list and create endpoints use `PaymentSerializer`. The retrieve endpoint uses `PaymentDetailSerializer` with expanded nested objects.
+
+<ResponseField name="id" type="string">
+  UUID primary key. Auto-generated, read-only.
+</ResponseField>
+
+<ResponseField name="buyer" type="string">
+  UUID of the associated `BuyerProfile`.
+</ResponseField>
+
+<ResponseField name="order" type="string">
+  UUID of the associated `Order`.
+</ResponseField>
+
+<ResponseField name="order_id" type="string">
+  Order UUID (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="buyer_name" type="string">
+  Full name of the buyer (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="farmer_name" type="string">
+  Full name of the farmer (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="order_total" type="string">
+  Total value of the order as a decimal string (list/create only). Read-only.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Email address used for the Squad transaction.
+</ResponseField>
+
+<ResponseField name="squad_transaction_id" type="string">
+  Transaction reference returned by Squad. Read-only.
+</ResponseField>
+
+<ResponseField name="payment_method" type="string">
+  Payment method used (e.g., `card`).
+</ResponseField>
+
+<ResponseField name="payment_status" type="string">
+  Current payment status. One of `PENDING`, `SUCCESS`, `FAILED`, `REFUNDED`.
+</ResponseField>
+
+<ResponseField name="amount" type="string">
+  Payment amount as a decimal string.
+</ResponseField>
+
+<ResponseField name="currency" type="string">
+  Currency code. One of `NGN`, `USD`.
+</ResponseField>
+
+<ResponseField name="channel" type="string">
+  Payment channel used by Squad. One of `USSD`, `CARD`, `TRANSFER`, `VIRTUAL-ACCOUNT`.
+</ResponseField>
+
+<ResponseField name="gateway_response" type="string">
+  Raw response text from the Squad gateway.
+</ResponseField>
+
+<ResponseField name="metadata" type="object">
+  Arbitrary JSON metadata attached to the payment.
+</ResponseField>
+
+<ResponseField name="checkout_url" type="string">
+  Squad-generated checkout URL. Redirect the buyer to this URL to complete payment.
+</ResponseField>
+
+<ResponseField name="webhook_recieved" type="boolean">
+  Whether a Squad webhook has been received for this payment.
+</ResponseField>
+
+<ResponseField name="webhook_verified" type="boolean">
+  Whether the received webhook signature was verified.
+</ResponseField>
+
+<ResponseField name="escrow_enabled" type="boolean">
+  Whether escrow is enabled for this payment. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="order_details" type="object">
+  Expanded order information (retrieve only).
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">Order UUID.</ResponseField>
+    <ResponseField name="buyer" type="string">Buyer's full name.</ResponseField>
+    <ResponseField name="farmer" type="string">Farmer's full name.</ResponseField>
+    <ResponseField name="total" type="string">Order total as a decimal string.</ResponseField>
+    <ResponseField name="status" type="string">Current order status.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="escrow_details" type="object">
+  Escrow account linked to this payment (retrieve only). `null` if no escrow exists.
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">Escrow account UUID.</ResponseField>
+    <ResponseField name="amount_held" type="string">Amount held in escrow as a decimal string.</ResponseField>
+    <ResponseField name="release_status" type="string">One of `HELD`, `RELEASED`, `DISPUTED`.</ResponseField>
+    <ResponseField name="released_at" type="string">ISO 8601 timestamp when funds were released, or `null`.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="split_details" type="object">
+  Payment split linked to this payment (retrieve only). `null` if no split exists.
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">Payment split UUID.</ResponseField>
+    <ResponseField name="farmer_amount" type="string">Amount allocated to the farmer as a decimal string.</ResponseField>
+    <ResponseField name="rider_amount" type="string">Amount allocated to the rider as a decimal string.</ResponseField>
+    <ResponseField name="platform_fee" type="string">Platform fee as a decimal string.</ResponseField>
+    <ResponseField name="farmer_processed" type="boolean">Whether the farmer payout has been processed.</ResponseField>
+    <ResponseField name="rider_processed" type="boolean">Whether the rider payout has been processed.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp of when the payment was created. Read-only.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string">
+  ISO 8601 timestamp of the last update. Read-only.
+</ResponseField>
+
+---
+
+## Custom actions
+
+### Initialize payment
+
+`POST /api/payments/initialize_payment/`
+
+Creates a `Payment` record for an order and opens a Squad checkout session. Returns a `checkout_url` to redirect the buyer to. Requires authentication.
+
+<ParamField body="order_id" type="string" required>
+  UUID of the order to pay for. Returns `400` if the order is already paid.
+</ParamField>
+
+```bash
+curl --request POST \
+  --url 'https://api.agropulse.example.com/api/payments/initialize_payment/' \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{"order_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"}'
+```
+
+**Response (201)**
+
+```json
+{
+  "payment_id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "squad_transaction_id": "SQD_abc123xyz",
+  "checkout_url": "https://checkout.squadco.com/pay/SQD_abc123xyz",
+  "amount": "5000.00"
+}
+```
+
+### Verify payment
+
+`POST /api/payments/{id}/verify_payment/`
+
+Manually verifies a payment against Squad using the stored `squad_transaction_id`. On success, sets `payment_status` to `SUCCESS` and triggers escrow and split creation if `escrow_enabled` is `true`. On failure, sets `payment_status` to `FAILED`. Requires authentication.
+
+```bash
+curl --request POST \
+  --url 'https://api.agropulse.example.com/api/payments/b2c3d4e5-f6a7-8901-bcde-f12345678901/verify_payment/' \
+  --header 'Authorization: Bearer <token>'
+```
+
+**Response (200)**
+
+```json
+{
+  "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "payment_status": "SUCCESS",
+  "amount": "5000.00",
+  "currency": "NGN",
+  "escrow_enabled": true,
+  "created_at": "2024-11-01T10:30:00Z",
+  "updated_at": "2024-11-01T10:35:00Z"
+}
+```
+
+### Get current user's payments
+
+`GET /api/payments/my_payments/`
+
+Returns all payments for orders where the authenticated user is the buyer. Requires authentication.
+
+### Get pending payments
+
+`GET /api/payments/pending_payments/`
+
+Returns all payments with `payment_status` of `PENDING`. Requires authentication.
+
+### Squad webhook callback
+
+`POST /api/payments/webhook_callback/`
+
+Receives Squad webhook events. Squad sends a signed POST request to this endpoint when a transaction is completed or fails. No authentication is required — the endpoint validates the request using the Squad webhook signature in the `X-Squad-Signature` header.
+
+<Note>
+  This endpoint is called by Squad, not by your application. Ensure your server is publicly reachable and that the callback URL is registered in your Squad dashboard. Invalid signatures return `401`.
+</Note>

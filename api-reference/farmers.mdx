@@ -1,0 +1,160 @@
+---
+title: "Farmers API — farmer profile endpoints"
+description: "Create and retrieve farmer profiles in AgroPulse. FarmerProfile stores farm name, location, and a trust score linked to the base user account."
+---
+
+`FarmerProfile` extends the base user account with farm-specific fields. Each profile belongs to exactly one `User` record via a one-to-one relationship and is created automatically for the authenticated user — you do not supply the `user` UUID in the request body. All farmer endpoints require authentication.
+
+<Note>
+  The authenticated user's `role` must be `SELLER` before creating a farmer profile. Attempting to create a profile as a `BUYER` or `TRANSPORTER` will result in a `403` error.
+</Note>
+
+## Endpoints
+
+### List farmer profiles
+
+`GET /api/farmers/`
+
+Returns farmer profiles visible to the current user. Staff users receive all profiles; non-staff users receive only their own profile.
+
+**Query parameters**
+
+<ParamField query="search" type="string">
+  Full-text search across farmer profile fields.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Field name to sort by. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+**Response** `200 OK` — array of farmer profile objects.
+
+<ResponseField name="id" type="string (UUID)" required>
+  Unique identifier for the farmer profile.
+</ResponseField>
+<ResponseField name="user" type="string (UUID)" required>
+  UUID of the linked `User` account.
+</ResponseField>
+<ResponseField name="user_email" type="string" required>
+  Email address of the linked user (read-only).
+</ResponseField>
+<ResponseField name="user_full_name" type="string" required>
+  Full name of the linked user (read-only).
+</ResponseField>
+<ResponseField name="farm_name" type="string" required>
+  Name of the farm. Maximum 255 characters.
+</ResponseField>
+<ResponseField name="farm_location" type="string" required>
+  Physical location or address of the farm. Maximum 255 characters.
+</ResponseField>
+<ResponseField name="trust_score" type="string (decimal)" required>
+  Platform-assigned trust rating between `0.00` and `9.99`.
+</ResponseField>
+<ResponseField name="created_at" type="string (datetime)" required>
+  ISO 8601 timestamp of profile creation.
+</ResponseField>
+<ResponseField name="updated_at" type="string (datetime)" required>
+  ISO 8601 timestamp of last update.
+</ResponseField>
+
+---
+
+### Create farmer profile
+
+`POST /api/farmers/`
+
+Creates a farmer profile for the authenticated user. The `user` field is set automatically from the request token — do not include it in the body.
+
+```bash
+curl -X POST http://localhost:8000/api/farmers/ \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "farm_name": "Green Acres Farm",
+    "farm_location": "Ibadan, Oyo State"
+  }'
+```
+
+**Request body**
+
+<ParamField body="farm_name" type="string" required>
+  Name of the farm. Maximum 255 characters.
+</ParamField>
+
+<ParamField body="farm_location" type="string" required>
+  Physical location or address of the farm. Maximum 255 characters.
+</ParamField>
+
+**Response** `201 Created` — the created farmer profile object.
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "user": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "user_email": "ada@example.com",
+  "user_full_name": "Ada Okafor",
+  "farm_name": "Green Acres Farm",
+  "farm_location": "Ibadan, Oyo State",
+  "trust_score": "0.00",
+  "created_at": "2024-01-15T10:30:00Z",
+  "updated_at": "2024-01-15T10:30:00Z"
+}
+```
+
+---
+
+### Retrieve farmer profile
+
+`GET /api/farmers/{id}/`
+
+Returns a single farmer profile by its UUID.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the farmer profile to retrieve.
+</ParamField>
+
+**Response** `200 OK` — farmer profile object (same shape as the list response).
+
+---
+
+### Update farmer profile
+
+`PUT /api/farmers/{id}/` — full update. All writable fields must be included.
+
+`PATCH /api/farmers/{id}/` — partial update. Include only the fields you want to change.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the farmer profile to update.
+</ParamField>
+
+**Writable request fields**
+
+<ParamField body="farm_name" type="string">
+  Updated farm name.
+</ParamField>
+
+<ParamField body="farm_location" type="string">
+  Updated farm location.
+</ParamField>
+
+**Response** `200 OK` — the updated farmer profile object.
+
+---
+
+### Delete farmer profile
+
+`DELETE /api/farmers/{id}/`
+
+Permanently deletes the farmer profile. The linked `User` account is not deleted.
+
+**Path parameter**
+
+<ParamField path="id" type="string (UUID)" required>
+  UUID of the farmer profile to delete.
+</ParamField>
+
+**Response** `204 No Content`

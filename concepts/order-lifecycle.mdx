@@ -1,0 +1,78 @@
+---
+title: "Order lifecycle and status transitions"
+description: "AgroPulse orders move through six statuses from PENDING to COMPLETED. Learn how each status is set, what triggers transitions, and delivery types."
+---
+
+An order in AgroPulse is created when a buyer selects produce from a farmer and submits a purchase. From that point the order travels through a defined set of statuses, each representing a meaningful stage in the fulfillment process. Understanding the lifecycle helps you build UIs that reflect the correct state and integrate correctly with payment and delivery webhooks.
+
+## Status progression
+
+Orders start at `PENDING` and advance forward as each stage completes. The only non-linear transition is `CANCELLED`, which can interrupt the flow at several points before delivery begins.
+
+```
+PENDING → PAID → PROCESSING → IN_TRANSIT → COMPLETED
+                                          ↘ CANCELLED
+```
+
+| Status       | What it means                                        | What triggers it                                                             |
+| ------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `PENDING`    | Order created but not yet paid                       | Default on order creation                                                    |
+| `PAID`       | Payment verified by the Squad gateway                | Successful payment webhook or manual verification endpoint                   |
+| `PROCESSING` | Farmer acknowledged and is preparing the produce     | Farmer updates via `PATCH /api/orders/{id}/update_status/`                  |
+| `IN_TRANSIT` | A transporter has picked up the order                | Transporter or platform updates the status after pickup                      |
+| `COMPLETED`  | Order delivered and confirmed                        | Delivery record marked `DELIVERED`, or buyer confirms receipt                |
+| `CANCELLED`  | Order cancelled before completion                    | Buyer or farmer cancels; triggers escrow refund if payment was already made  |
+
+<Note>
+  Order status can only be updated via `PATCH /api/orders/{id}/update_status/`. Direct writes to the `order_status` field through other endpoints are not permitted.
+</Note>
+
+## Delivery types
+
+When an order is created, the buyer selects a `delivery_type` that determines how the produce reaches them:
+
+| Value      | Description                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| `PICKUP`   | The buyer collects the produce directly from the farm. No transporter is assigned.       |
+| `DELIVERY` | A transporter is assigned to pick up and deliver the produce to the buyer's location.    |
+
+For `PICKUP` orders, the status flow skips the transporter-driven `IN_TRANSIT` stage in practice — the order moves from `PROCESSING` to `COMPLETED` once the buyer collects it. For `DELIVERY` orders a `Delivery` record is created and the delivery status tracks its own progression from `PENDING` through `PICKED_UP`, `IN_TRANSIT`, to `DELIVERED`.
+
+## Order items
+
+Each `Order` contains one or more `OrderItem` records that describe the individual produce lines within the order.
+
+| Field        | Type    | Notes                                                                  |
+| ------------ | ------- | ---------------------------------------------------------------------- |
+| `order`      | FK      | References the parent `Order`                                          |
+| `produce`    | FK      | References the `Produce` listing being purchased                       |
+| `quantity`   | integer | Number of units ordered                                                |
+| `unit_price` | decimal | Price per unit at the time of order, up to 10 digits with 2 decimals  |
+| `subtotal`   | decimal | Auto-calculated on save as `quantity × unit_price`                     |
+
+The `subtotal` is computed automatically in the model's `save()` method — you do not need to send it when creating or updating an order item.
+
+## Filtering orders by status
+
+Retrieve orders filtered to a specific status using the `order_status` query parameter:
+
+```http
+GET /api/orders/?order_status=PENDING
+GET /api/orders/?order_status=IN_TRANSIT
+GET /api/orders/?order_status=COMPLETED
+```
+
+Valid values match the status choices exactly: `PENDING`, `PAID`, `PROCESSING`, `IN_TRANSIT`, `COMPLETED`, `CANCELLED`.
+
+## Updating order status
+
+```http
+PATCH /api/orders/{id}/update_status/
+Content-Type: application/json
+
+{
+  "order_status": "PROCESSING"
+}
+```
+
+The `id` is the UUID primary key of the order. The endpoint validates that the requested transition is permitted given the current status before applying the change.

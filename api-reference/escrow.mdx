@@ -1,0 +1,156 @@
+---
+title: 'Escrow API — hold and release payment funds'
+description: 'AgroPulse escrow holds buyer payments after successful Squad transactions until delivery is confirmed. Release funds to farmers via the API.'
+---
+
+An `EscrowAccount` is created automatically when a payment succeeds and `escrow_enabled` is `true`. Funds remain held until the order delivery status is `DELIVERED`, at which point you can call the `release_funds` action to release the amount to the farmer and trigger a payout record. All endpoints require authentication; farmers see only their own escrow accounts, and staff see all accounts.
+
+<Note>
+  `EscrowAccount` is read-only except for the `release_funds` action. Records are created by the system — you cannot create or modify them directly via the API.
+</Note>
+
+---
+
+## List escrow accounts
+
+<br />
+
+`GET /api/escrow/`
+
+Returns escrow accounts visible to the authenticated user. Requires authentication.
+
+### Query parameters
+
+<ParamField query="farmer" type="string">
+  Filter by farmer profile UUID.
+</ParamField>
+
+<ParamField query="release_status" type="string">
+  Filter by release status. One of `HELD`, `RELEASED`, `DISPUTED`.
+</ParamField>
+
+<ParamField query="ordering" type="string">
+  Sort results. Accepted fields: `created_at`, `amount_held`. Prefix with `-` for descending (e.g., `-created_at`).
+</ParamField>
+
+```bash
+curl --request GET \
+  --url 'https://api.agropulse.example.com/api/escrow/?release_status=HELD' \
+  --header 'Authorization: Bearer <token>'
+```
+
+**Response (200)**
+
+```json
+[
+  {
+    "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+    "payment": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+    "payment_id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+    "farmer": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "farmer_name": "Ade Farms",
+    "amount_held": "4250.00",
+    "release_status": "HELD",
+    "released_at": null,
+    "created_at": "2024-11-01T10:35:00Z",
+    "updated_at": "2024-11-01T10:35:00Z"
+  }
+]
+```
+
+---
+
+## Retrieve an escrow account
+
+<br />
+
+`GET /api/escrow/{id}/`
+
+Returns a single escrow account by UUID. Requires authentication.
+
+---
+
+## Response fields
+
+<ResponseField name="id" type="string">
+  UUID primary key. Auto-generated, read-only.
+</ResponseField>
+
+<ResponseField name="payment" type="string">
+  UUID of the associated `Payment`.
+</ResponseField>
+
+<ResponseField name="payment_id" type="string">
+  Payment UUID. Read-only.
+</ResponseField>
+
+<ResponseField name="farmer" type="string">
+  UUID of the associated `FarmerProfile`.
+</ResponseField>
+
+<ResponseField name="farmer_name" type="string">
+  Farmer's full name. Read-only.
+</ResponseField>
+
+<ResponseField name="amount_held" type="string">
+  Amount currently held in escrow as a decimal string.
+</ResponseField>
+
+<ResponseField name="release_status" type="string">
+  Current status of the held funds. One of `HELD`, `RELEASED`, `DISPUTED`.
+</ResponseField>
+
+<ResponseField name="released_at" type="string">
+  ISO 8601 timestamp when funds were released. `null` while funds are still held.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp of when the escrow account was created. Read-only.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string">
+  ISO 8601 timestamp of the last update. Read-only.
+</ResponseField>
+
+---
+
+## Custom actions
+
+### Release funds
+
+`POST /api/escrow/{id}/release_funds/`
+
+Releases held funds to the farmer after delivery is confirmed. The order's associated delivery must have a `delivery_status` of `DELIVERED`; otherwise the endpoint returns `400`. On success, sets `release_status` to `RELEASED`, records `released_at`, and creates a `PENDING` farmer payout for the farmer's share of the payment split. Requires authentication.
+
+<Warning>
+  Funds can only be released once. Calling this endpoint on an escrow account that is already `RELEASED` or `DISPUTED` returns a `400` error.
+</Warning>
+
+```bash
+curl --request POST \
+  --url 'https://api.agropulse.example.com/api/escrow/c3d4e5f6-a7b8-9012-cdef-123456789012/release_funds/' \
+  --header 'Authorization: Bearer <token>'
+```
+
+**Response (200)**
+
+```json
+{
+  "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+  "payment": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "payment_id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+  "farmer": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "farmer_name": "Ade Farms",
+  "amount_held": "4250.00",
+  "release_status": "RELEASED",
+  "released_at": "2024-11-02T14:20:00Z",
+  "created_at": "2024-11-01T10:35:00Z",
+  "updated_at": "2024-11-02T14:20:00Z"
+}
+```
+
+### Get held funds
+
+`GET /api/escrow/held_funds/`
+
+Returns all escrow accounts with `release_status` of `HELD`. Requires authentication.

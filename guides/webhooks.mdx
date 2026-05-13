@@ -1,0 +1,127 @@
+---
+title: "Handle Squad payment webhooks"
+description: "AgroPulse receives payment events from Squad via webhook. Learn how Squad notifies your server, how the callback is processed, and how to test it."
+---
+
+When a buyer completes (or fails) a payment on Squad's checkout page, Squad sends a `POST` request to AgroPulse with the transaction result. AgroPulse uses this webhook to update the payment record, set verification flags, and trigger downstream processes such as escrow creation and payment split calculation — without any action needed from the buyer or your application code.
+
+## Webhook endpoint
+
+```
+POST /api/payments/webhook_callback/
+```
+
+This endpoint is intentionally **unauthenticated** — it does not require a JWT token, because Squad (not your users) calls it. Authentication is instead handled through Squad's webhook signature, which AgroPulse validates on every incoming request.
+
+<Warning>
+  Do not remove Squad's signature verification or expose this endpoint without it. Without verification, any party could send a forged payload and falsely mark a payment as successful, releasing escrowed funds to a farmer for an order that was never paid.
+</Warning>
+
+## What the webhook does
+
+When AgroPulse receives a valid webhook from Squad, it:
+
+1. Extracts the `transaction_reference` and `status` from the payload
+2. Looks up the `Payment` record by `squad_transaction_id`
+3. Sets `payment_status` to `SUCCESS` or `FAILED`
+4. Sets `webhook_recieved = True` and `webhook_verified = True`
+5. Stores the raw payload in `webhook_payload`
+6. On `SUCCESS`, calls `PaymentService.create_escrow(payment)` to hold the buyer's funds
+7. On `SUCCESS`, calls `PaymentService.create_payment_split(payment)` to calculate the farmer, rider, and platform fee splits
+
+## Webhook payload
+
+Squad sends a JSON body similar to the following:
+
+```json
+{
+  "transaction_reference": "SQTR_abcdef1234567890",
+  "status": "success",
+  "amount": 300000,
+  "currency": "NGN",
+  "payment_method": "card",
+  "merchant_reference": "pay12345-abcd-ef12-3456-7890abcdef12",
+  "transaction_date": "2026-05-13T14:32:00Z",
+  "customer": {
+    "email": "buyer@example.com",
+    "name": "Adaeze Nwosu"
+  },
+  "meta": {
+    "order_id": "ord12345-abcd-ef12-3456-7890abcdef12"
+  }
+}
+```
+
+Key fields AgroPulse reads from the payload:
+
+| Field                    | Description                                         |
+| ------------------------ | --------------------------------------------------- |
+| `transaction_reference`  | Matched against `Payment.squad_transaction_id`      |
+| `status`                 | `"success"` or `"failed"` — determines payment outcome |
+| `payment_method`         | Stored on the `Payment` record (e.g. `"card"`)      |
+
+## Verifying webhook authenticity
+
+Squad includes a signature in the `x-squad-signature` request header. AgroPulse reads this header and passes it to `SquadService.verify_webhook_signature()` before processing any payload data:
+
+```python
+# From core_agropulse/payments/views.py
+signature = request.META.get("HTTP_X_SQUAD_SIGNATURE", "")
+
+if not squad_service.verify_webhook_signature(request.data, signature):
+    return Response(
+        {"error": "Invalid signature"},
+        status=status.HTTP_401_UNAUTHORIZED,
+    )
+```
+
+If the signature is missing or invalid, AgroPulse returns `401 Unauthorized` and discards the payload without updating any records.
+
+Consult the [Squad documentation](https://squadco.com/documentation) for details on how the signature is computed and which secret key is used for HMAC verification.
+
+## Testing webhooks locally
+
+Squad cannot reach `127.0.0.1` directly. Use [ngrok](https://ngrok.com) or a similar tunneling tool to expose your local server during development:
+
+```bash
+# Start your local server
+poetry run python -m core_agropulse.manage runserver
+
+# In a separate terminal, start ngrok
+ngrok http 8000
+```
+
+ngrok provides a public HTTPS URL such as `https://abc123.ngrok.io`. Configure this as your Squad webhook URL in the Squad dashboard:
+
+```
+https://abc123.ngrok.io/api/payments/webhook_callback/
+```
+
+You can then trigger test payment events from the Squad sandbox and watch the webhook arrive in your local server logs.
+
+<Info>
+  The `SQUAD_BASE_URL` environment variable should point to `https://sandbox-api-d.squadco.com` during development so that all payment API calls go to the Squad sandbox environment rather than production.
+</Info>
+
+## Simulating a webhook manually
+
+To test your handler without going through Squad's checkout, send a test payload directly with a matching signature. Replace `<signature>` with the correct HMAC value computed using your `SQUAD_SECRET_KEY`:
+
+```bash
+curl -X POST "http://127.0.0.1:8000/api/payments/webhook_callback/" \
+  -H "Content-Type: application/json" \
+  -H "x-squad-signature: <signature>" \
+  -d '{
+    "transaction_reference": "SQTR_abcdef1234567890",
+    "status": "success",
+    "amount": 300000,
+    "currency": "NGN",
+    "payment_method": "card"
+  }'
+```
+
+A successful response returns:
+
+```json
+{ "status": "received" }
+```
